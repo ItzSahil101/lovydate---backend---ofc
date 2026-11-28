@@ -7,6 +7,7 @@ const { validate } = require('../../middleware/validate');
 const { profilePatchSchema } = require('./profile.validation');
 
 router.use(requireAuth);
+router.delete('/me', profileController.deleteMe);
 
 router.get('/me', profileController.getMe);
 router.patch('/me', validate(profilePatchSchema), profileController.updateMe);

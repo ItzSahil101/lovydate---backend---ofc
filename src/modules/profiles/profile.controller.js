@@ -77,7 +77,17 @@ async function updatePrivacy(req, res, next) {
   }
 }
 
+
+async function deleteMe(req, res, next) {
+  try {
+    const result = await profileService.deleteMyAccount(req.user.userId);
+    return success(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
 module.exports = {
+  deleteMe,
   getMe,
   getProfileById,
   getProfileByName,

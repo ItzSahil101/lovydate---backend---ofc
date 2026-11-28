@@ -3,6 +3,8 @@ const { CACHE_KEYS, CACHE_TTL } = require('../../config/constants');
 const profileRepo = require('./profile.repository');
 const { NotFoundError } = require('../../shared/errors');
 const { isUuid } = require('../../shared/ids');
+const { withTransaction, query } = require('../../infrastructure/database/pool');
+const { getAccountMediaKey, deleteAccountMedia } = require('../media/media.service');
 
 async function getPublicProfile(userId, viewerUserId) {
   if (!isUuid(userId)) {
@@ -108,7 +110,121 @@ async function updatePrivacy(userId, patch) {
   return result;
 }
 
+
+async function deleteMyAccount(userId) {
+  const mediaKeys = await withTransaction(async (client) => {
+    const account = await client.query(
+      'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+      [userId]
+    );
+
+    if (!account.rows.length) {
+      throw new NotFoundError('Account not found', 'ACCOUNT_NOT_FOUND');
+    }
+
+    const keys = new Set();
+
+    const profilePhotos = await client.query(
+      'SELECT url FROM profile_photos WHERE user_id = $1',
+      [userId]
+    );
+    for (const row of profilePhotos.rows) {
+      const key = getAccountMediaKey(row.url);
+      if (key) keys.add(key);
+    }
+
+    const postPhotos = await client.query(
+      `SELECT pp.url FROM post_photos pp
+       JOIN posts p ON p.id = pp.post_id
+       WHERE p.user_id = $1`,
+      [userId]
+    );
+    for (const row of postPhotos.rows) {
+      const key = getAccountMediaKey(row.url);
+      if (key) keys.add(key);
+    }
+
+    const stories = await client.query(
+      'SELECT media_key FROM stories WHERE user_id = $1',
+      [userId]
+    );
+    for (const row of stories.rows) {
+      if (row.media_key) keys.add(row.media_key);
+    }
+
+    const conversations = await client.query(
+      'SELECT conversation_id FROM conversation_members WHERE user_id = $1',
+      [userId]
+    );
+    const conversationIds = conversations.rows.map(
+      (row) => row.conversation_id
+    );
+
+    if (conversationIds.length) {
+      const messages = await client.query(
+        `SELECT media_url FROM messages
+         WHERE conversation_id = ANY($1::uuid[])
+         AND media_url IS NOT NULL`,
+        [conversationIds]
+      );
+
+      for (const row of messages.rows) {
+        const key = getAccountMediaKey(row.media_url);
+        if (key) keys.add(key);
+      }
+
+      await client.query(
+        'DELETE FROM conversations WHERE id = ANY($1::uuid[])',
+        [conversationIds]
+      );
+    }
+
+    if (keys.size) {
+      await client.query(
+        `INSERT INTO account_deletion_media (media_key)
+         SELECT unnest($1::text[])
+         ON CONFLICT (media_key) DO NOTHING`,
+        [[...keys]]
+      );
+    }
+
+    await client.query('DELETE FROM users WHERE id = $1', [userId]);
+
+    return [...keys];
+  });
+
+  await Promise.all([
+    redis.del(CACHE_KEYS.PROFILE(userId)).catch(() => {}),
+    redis.del(CACHE_KEYS.DISCOVERY_CANDIDATES(userId)).catch(() => {}),
+  ]);
+
+  let pendingMediaCleanup = 0;
+
+  for (const key of mediaKeys) {
+    try {
+      await deleteAccountMedia([key]);
+      await query(
+        'DELETE FROM account_deletion_media WHERE media_key = $1',
+        [key]
+      );
+    } catch (error) {
+      pendingMediaCleanup++;
+      await query(
+        `UPDATE account_deletion_media
+         SET attempts = attempts + 1, last_error = $2
+         WHERE media_key = $1`,
+        [key, String(error.message || error).slice(0, 1000)]
+      ).catch(() => {});
+    }
+  }
+
+  return {
+    deleted: true,
+    pendingMediaCleanup,
+  };
+}
 module.exports = {
+  deleteMyAccount,
   getPublicProfile,
   getMyProfile,
   getProfilesBatch,

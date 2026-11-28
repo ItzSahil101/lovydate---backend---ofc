@@ -477,7 +477,68 @@ async function uploadFileToS3(file, options = {}) {
   };
 }
 
+
+function getAccountMediaKey(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+
+  const bases = [
+    env.media?.publicUrl,
+    'https://server.lovydate.fun/api/v1/media',
+  ].filter(Boolean);
+
+  try {
+    const candidate = new URL(url);
+
+    for (const configuredBase of bases) {
+      const base = new URL(`${configuredBase.replace(/\/+$/, '')}/`);
+
+      if (
+        candidate.origin !== base.origin ||
+        !candidate.pathname.startsWith(base.pathname)
+      ) continue;
+
+      let key = candidate.pathname.slice(base.pathname.length);
+
+      if (key.startsWith('private/')) {
+        key = key.slice('private/'.length);
+      }
+
+      key = decodeURIComponent(key);
+
+      if (/^(?:stories\/)?(?:chat-)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[a-z0-9]{1,10}$/i.test(key)) {
+        return key;
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function deleteAccountMedia(keys) {
+  if (!env.s3.configured) {
+    throw new AppError(
+      'Media storage is not configured.',
+      503,
+      'MEDIA_STORAGE_UNAVAILABLE'
+    );
+  }
+
+  const uniqueKeys = [...new Set(keys.filter(Boolean))];
+
+  await Promise.all(uniqueKeys.map(async (key) => {
+    if (!/^(?:stories\/)?(?:chat-)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[a-z0-9]{1,10}$/i.test(key)) {
+      throw new AppError('Invalid media key.', 400, 'INVALID_MEDIA_KEY');
+    }
+
+    await s3Client.send(new DeleteObjectCommand({
+      Bucket: env.s3.bucket,
+      Key: key,
+    }));
+  }));
+}
 module.exports = {
+  getAccountMediaKey,
+  deleteAccountMedia,
   uploadFileToS3,
   deleteStoryMedia,
   getFileFromS3,
