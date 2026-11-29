@@ -8,6 +8,11 @@ const { idempotency } = require('../../middleware/idempotency');
 router.use(requireAuth);
 
 router.post(
+  '/undo',
+  rateLimiter({ action: 'like', max: 30, windowSeconds: 60 }),
+  likesController.undoLatestDiscoveryAction
+);
+router.post(
   '/',
   rateLimiter({ action: 'like', max: 120, windowSeconds: 60 }),
   idempotency(),

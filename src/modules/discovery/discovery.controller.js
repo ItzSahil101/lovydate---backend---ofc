@@ -29,6 +29,22 @@ async function getFeed(req, res, next) {
   }
 }
 
+async function resetFeed(req, res, next) {
+  try {
+    const limit = parseInt(req.body?.limit || '20', 10);
+    const result = await discoveryService.getDiscoveryFeed(
+      req.user.userId,
+      limit,
+      null,
+      null,
+      true
+    );
+    return paginated(res, result.items, result.nextCursor, result.hasMore);
+  } catch (err) {
+    next(err);
+  }
+}
 module.exports = {
   getFeed,
+  resetFeed,
 };

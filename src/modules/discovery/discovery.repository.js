@@ -21,7 +21,7 @@ async function getUserPreferencesAndLocation(userId) {
   return res.rows[0] || null;
 }
 
-async function findCandidateUserIds(userId, prefs, limit = 100) {
+async function findCandidateUserIds(userId, prefs, limit = 100, includePreviouslyActed = false) {
   const values = [userId];
   let idx = 2;
 
@@ -73,6 +73,16 @@ async function findCandidateUserIds(userId, prefs, limit = 100) {
     verifiedClause = 'AND u.email_verified_at IS NOT NULL';
   }
 
+  const actionExclusion = includePreviouslyActed ? '' : `
+      AND NOT EXISTS (
+        SELECT 1 FROM likes l
+        WHERE l.source_user_id = $1 AND l.target_user_id = p.user_id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM passes ps
+        WHERE ps.source_user_id = $1 AND ps.target_user_id = p.user_id
+      )`;
+
   let orderClause = 'ORDER BY p.last_active_at DESC';
   if (prefs.latitude != null && prefs.longitude != null) {
     const latIdx1 = idx++;
@@ -113,14 +123,8 @@ async function findCandidateUserIds(userId, prefs, limit = 100) {
       ${goalClause}
       ${geoClause}
       ${verifiedClause}
-      AND NOT EXISTS (
-        SELECT 1 FROM likes l
-        WHERE l.source_user_id = $1 AND l.target_user_id = p.user_id
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM passes ps
-        WHERE ps.source_user_id = $1 AND ps.target_user_id = p.user_id
-      )
+      ${actionExclusion}
+
       AND NOT EXISTS (
         SELECT 1 FROM matches m
         WHERE (m.user_one_id = $1 AND m.user_two_id = p.user_id)

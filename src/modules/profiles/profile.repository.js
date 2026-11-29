@@ -43,6 +43,10 @@ async function getProfileByUserId(userId) {
        p.drinking,
        p.pets,
        (u.email_verified_at IS NOT NULL) AS "isVerified",
+       EXISTS (
+         SELECT 1 FROM likes l
+         WHERE l.source_user_id = $2 AND l.target_user_id = p.user_id
+       ) AS "alreadyLiked",
        p.onboarding_completed AS "onboardingCompleted",
        p.last_active_at AS "lastActiveAt",
        ul.city,
@@ -161,6 +165,10 @@ async function getProfilesBatch(userIds, viewerUserId = null) {
        p.pets,
        ul.city,
        (u.email_verified_at IS NOT NULL) AS "isVerified",
+       EXISTS (
+         SELECT 1 FROM likes l
+         WHERE l.source_user_id = $2 AND l.target_user_id = p.user_id
+       ) AS "alreadyLiked",
         CASE
           WHEN COALESCE(cand_up.show_distance, TRUE) = FALSE OR COALESCE(cand_up.is_incognito, FALSE) = TRUE THEN NULL
           WHEN viewer.latitude IS NOT NULL AND viewer.longitude IS NOT NULL

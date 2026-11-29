@@ -1,4 +1,4 @@
-﻿const redis = require('../../infrastructure/redis/client');
+const redis = require('../../infrastructure/redis/client');
 const { CACHE_KEYS, CACHE_TTL, DISCOVERY, QUEUE_NAMES } = require('../../config/constants');
 const { addJob } = require('../../infrastructure/queue/queueManager');
 const discoveryRepo = require('./discovery.repository');
@@ -6,7 +6,7 @@ const profileRepo = require('../profiles/profile.repository');
 const compatibilityService = require('../compatibility/compatibility.service');
 const { encodeCursor, decodeCursor } = require('../../shared/cursor');
 
-async function generateCandidatePool(userId, filterOverrides = null) {
+async function generateCandidatePool(userId, filterOverrides = null, includePreviouslyActed = false) {
   let prefs = await discoveryRepo.getUserPreferencesAndLocation(userId);
   if (!prefs) {
     return [];
@@ -27,7 +27,8 @@ async function generateCandidatePool(userId, filterOverrides = null) {
   const candidateIds = await discoveryRepo.findCandidateUserIds(
     userId,
     prefs,
-    DISCOVERY.TARGET_CANDIDATE_POOL
+    DISCOVERY.TARGET_CANDIDATE_POOL,
+    includePreviouslyActed
   );
 
   const cacheKey = CACHE_KEYS.DISCOVERY_CANDIDATES(userId);
@@ -47,12 +48,28 @@ async function getCandidatesFromPoolOrGenerate(userId, count = 20, filterOverrid
   return candidateIds.slice(0, count);
 }
 
-async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cursor = null, filterOverrides = null) {
+async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cursor = null, filterOverrides = null, includePreviouslyActed = false) {
   const clampedLimit = Math.min(Math.max(1, limit), DISCOVERY.MAX_PAGE_SIZE);
   const decoded = decodeCursor(cursor);
   const offset = decoded ? decoded.offset || 0 : 0;
 
-  const candidateIds = await generateCandidatePool(userId, filterOverrides);
+  const cacheKey = CACHE_KEYS.DISCOVERY_CANDIDATES(userId);
+  let candidateIds = null;
+
+  if (cursor) {
+    try {
+      candidateIds = await redis.lrange(cacheKey, 0, -1);
+    } catch {}
+  }
+
+  if (!candidateIds || candidateIds.length === 0) {
+    candidateIds = await generateCandidatePool(
+      userId,
+      filterOverrides,
+      includePreviouslyActed
+    );
+  }
+
   const pagedIds = candidateIds.slice(offset, offset + clampedLimit);
 
   if (pagedIds.length === 0) {
@@ -82,6 +99,7 @@ async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cur
       city: p.city || null,
       distanceKm: p.distanceKm,
       isVerified: p.isVerified === true,
+      alreadyLiked: p.alreadyLiked === true,
       relationshipGoal: p.relationshipGoal,
       photos: p.photos && p.photos.length > 0 ? p.photos.map((ph) => ph.url || ph) : [],
       interests: p.interests && p.interests.length > 0 ? p.interests.map((i) => i.name || i) : [],

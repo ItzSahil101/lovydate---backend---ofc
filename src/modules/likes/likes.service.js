@@ -1,4 +1,4 @@
-const likesRepo = require('./likes.repository');
+﻿const likesRepo = require('./likes.repository');
 const notificationRepo = require('../notifications/notifications.repository');
 const redis = require('../../infrastructure/redis/client');
 const { CACHE_KEYS } = require('../../config/constants');
@@ -16,10 +16,10 @@ function validateTargetUser(sourceUserId, targetUserId, action) {
   }
 }
 
-async function likeUser(sourceUserId, targetUserId) {
+async function likeUser(sourceUserId, targetUserId, options = {}) {
   validateTargetUser(sourceUserId, targetUserId, 'like');
 
-  const result = await likesRepo.recordLikeAndCheckMatch(sourceUserId, targetUserId);
+  const result = await likesRepo.recordLikeAndCheckMatch(sourceUserId, targetUserId, options.trackDiscovery === true);
   if (result.targetUnavailable) {
     throw new BadRequestError('This profile is no longer available', 'TARGET_USER_UNAVAILABLE');
   }
@@ -61,8 +61,8 @@ async function likeUser(sourceUserId, targetUserId) {
     }).catch(() => {});
 
     sendPushToUser(targetUserId, {
-      title: "It's a Match! 🎉",
-      body: 'You have a new mutual match on LövyDate! Tap to start chatting.',
+      title: "It's a Match! ðŸŽ‰",
+      body: 'You have a new mutual match on LÃ¶vyDate! Tap to start chatting.',
       data: {
         type: 'match',
         conversationId: result.match.conversationId,
@@ -78,8 +78,8 @@ async function likeUser(sourceUserId, targetUserId) {
     }).catch(() => {});
 
     sendPushToUser(targetUserId, {
-      title: 'New Like! ❤️',
-      body: 'Someone liked your profile on LövyDate!',
+      title: 'New Like! â¤ï¸',
+      body: 'Someone liked your profile on LÃ¶vyDate!',
       data: {
         type: 'like',
         senderId: sourceUserId,
@@ -90,9 +90,9 @@ async function likeUser(sourceUserId, targetUserId) {
   return result;
 }
 
-async function passUser(sourceUserId, targetUserId) {
+async function passUser(sourceUserId, targetUserId, options = {}) {
   validateTargetUser(sourceUserId, targetUserId, 'pass');
-  const result = await likesRepo.insertPass(sourceUserId, targetUserId);
+  const result = await likesRepo.insertPass(sourceUserId, targetUserId, options.trackDiscovery === true);
   if (result.targetUnavailable) {
     throw new BadRequestError('This profile is no longer available', 'TARGET_USER_UNAVAILABLE');
   }
@@ -106,6 +106,10 @@ async function passUser(sourceUserId, targetUserId) {
     await redis.lrem(CACHE_KEYS.DISCOVERY_CANDIDATES(sourceUserId), 0, targetUserId);
   } catch (_) {}
   return result;
+}
+
+async function undoLatestDiscoveryAction(sourceUserId) {
+  return likesRepo.undoLatestDiscoveryAction(sourceUserId);
 }
 
 async function getStatus(sourceUserId, targetUserId) {
@@ -128,4 +132,6 @@ module.exports = {
   passUser,
   getStatus,
   unlikeUser,
+  undoLatestDiscoveryAction,
 };
+

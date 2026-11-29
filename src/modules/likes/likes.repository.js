@@ -1,7 +1,8 @@
 const { query, withTransaction } = require('../../infrastructure/database/pool');
 
-async function insertPass(sourceUserId, targetUserId) {
+async function insertPass(sourceUserId, targetUserId, trackDiscovery = false) {
   return withTransaction(async (client) => {
+    if (trackDiscovery) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`discovery:${sourceUserId}`]);
     const userOneId = sourceUserId < targetUserId ? sourceUserId : targetUserId;
     const userTwoId = sourceUserId < targetUserId ? targetUserId : sourceUserId;
     await client.query(
@@ -42,12 +43,22 @@ async function insertPass(sourceUserId, targetUserId) {
       'DELETE FROM likes WHERE source_user_id = $1 AND target_user_id = $2',
       [sourceUserId, targetUserId]
     );
+    if (trackDiscovery) {
+      await client.query(
+        `INSERT INTO discovery_actions (source_user_id, target_user_id, action, created_at)
+         VALUES ($1, $2, 'pass', NOW())
+         ON CONFLICT (source_user_id, target_user_id)
+         DO UPDATE SET action = EXCLUDED.action, created_at = NOW()`,
+        [sourceUserId, targetUserId]
+      );
+    }
     return { passed: true };
   });
 }
 
-async function recordLikeAndCheckMatch(sourceUserId, targetUserId) {
+async function recordLikeAndCheckMatch(sourceUserId, targetUserId, trackDiscovery = false) {
   return withTransaction(async (client) => {
+    if (trackDiscovery) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`discovery:${sourceUserId}`]);
     const firstId = sourceUserId < targetUserId ? sourceUserId : targetUserId;
     const secondId = sourceUserId < targetUserId ? targetUserId : sourceUserId;
 
@@ -86,6 +97,16 @@ async function recordLikeAndCheckMatch(sourceUserId, targetUserId) {
       'DELETE FROM passes WHERE source_user_id = $1 AND target_user_id = $2',
       [sourceUserId, targetUserId]
     );
+
+    if (trackDiscovery) {
+      await client.query(
+        `INSERT INTO discovery_actions (source_user_id, target_user_id, action, created_at)
+         VALUES ($1, $2, 'like', NOW())
+         ON CONFLICT (source_user_id, target_user_id)
+         DO UPDATE SET action = EXCLUDED.action, created_at = NOW()`,
+        [sourceUserId, targetUserId]
+      );
+    }
 
     const reverseLikeRes = await client.query(
       `SELECT id FROM likes
@@ -208,9 +229,81 @@ async function unlikeUser(sourceUserId, targetUserId) {
   });
 }
 
+
+async function undoLatestDiscoveryAction(sourceUserId) {
+  return withTransaction(async (client) => {
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [`discovery:${sourceUserId}`]
+    );
+
+    const result = await client.query(
+      `SELECT target_user_id AS "targetUserId", action, created_at AS "createdAt"
+       FROM discovery_actions
+       WHERE source_user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [sourceUserId]
+    );
+
+    if (!result.rows.length) return { undone: false, reason: 'NO_ACTION' };
+
+    const action = result.rows[0];
+    const age = await client.query(
+      `SELECT NOW() - $1::timestamptz <= INTERVAL '30 seconds' AS valid`,
+      [action.createdAt]
+    );
+
+    if (!age.rows[0].valid) return { undone: false, reason: 'EXPIRED' };
+
+    const targetUserId = action.targetUserId;
+    const firstId = sourceUserId < targetUserId ? sourceUserId : targetUserId;
+    const secondId = sourceUserId < targetUserId ? targetUserId : sourceUserId;
+
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [`${firstId}:${secondId}`]
+    );
+
+    if (action.action === 'like') {
+      // Reverse a match created by this Like, but preserve its conversation.
+      const unmatch = await client.query(
+        `UPDATE matches
+         SET unmatched_at = NOW()
+         WHERE user_one_id = $1 AND user_two_id = $2
+           AND unmatched_at IS NULL`,
+        [firstId, secondId]
+      );
+
+      await client.query(
+        `DELETE FROM likes WHERE source_user_id = $1 AND target_user_id = $2`,
+        [sourceUserId, targetUserId]
+      );
+    } else {
+      await client.query(
+        `DELETE FROM passes WHERE source_user_id = $1 AND target_user_id = $2`,
+        [sourceUserId, targetUserId]
+      );
+    }
+
+    await client.query(
+      `DELETE FROM discovery_actions WHERE source_user_id = $1 AND target_user_id = $2`,
+      [sourceUserId, targetUserId]
+    );
+
+    return { undone: true, action: action.action, targetUserId };
+  });
+}
 module.exports = {
   insertPass,
   recordLikeAndCheckMatch,
   checkLikeAndMatchStatus,
   unlikeUser,
+  undoLatestDiscoveryAction,
 };
+
+
+
+
+
+
