@@ -62,7 +62,7 @@ async function getFeedPosts(userId, limit = 15, page = 1) {
       p.updated_at AS "updatedAt",
       COALESCE(p.is_edited, FALSE) AS "isEdited",
       prof.display_name AS "authorName",
-      prof.city AS "authorCity",
+      NULLIF(BTRIM(ul.city), '') AS "authorCity",
       prof.gender AS "authorGender",
       (u.email_verified_at IS NOT NULL) AS "isVerified",
       (
@@ -83,6 +83,7 @@ async function getFeedPosts(userId, limit = 15, page = 1) {
       ) AS "isLiked"
     FROM posts p
     JOIN profiles prof ON prof.user_id = p.user_id
+    LEFT JOIN user_locations ul ON ul.user_id = prof.user_id
     JOIN users u ON u.id = p.user_id
     WHERE COALESCE(p.moderation_status, 'approved') != 'removed'
       AND u.status = 'active'
@@ -163,7 +164,12 @@ async function createPost(
     }
 
     const userProf = await client.query(
-      `SELECT display_name AS "authorName", city AS "authorCity" FROM profiles WHERE user_id = $1`,
+      `SELECT
+         prof.display_name AS "authorName",
+         NULLIF(BTRIM(ul.city), '') AS "authorCity"
+       FROM profiles prof
+       LEFT JOIN user_locations ul ON ul.user_id = prof.user_id
+       WHERE prof.user_id = $1`,
       [userId],
     );
     const userPhoto = await client.query(
@@ -244,7 +250,12 @@ async function updatePost(
     );
 
     const userProf = await client.query(
-      `SELECT display_name AS "authorName", city AS "authorCity" FROM profiles WHERE user_id = $1`,
+      `SELECT
+         prof.display_name AS "authorName",
+         NULLIF(BTRIM(ul.city), '') AS "authorCity"
+       FROM profiles prof
+       LEFT JOIN user_locations ul ON ul.user_id = prof.user_id
+       WHERE prof.user_id = $1`,
       [userId],
     );
     const userPhoto = await client.query(
