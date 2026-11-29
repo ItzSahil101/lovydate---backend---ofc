@@ -62,6 +62,7 @@ async function getFeedPosts(userId, limit = 15, page = 1) {
       p.updated_at AS "updatedAt",
       COALESCE(p.is_edited, FALSE) AS "isEdited",
       prof.display_name AS "authorName",
+      prof.city AS "authorCity",
       prof.gender AS "authorGender",
       (u.email_verified_at IS NOT NULL) AS "isVerified",
       (
@@ -162,7 +163,7 @@ async function createPost(
     }
 
     const userProf = await client.query(
-      `SELECT display_name AS "authorName" FROM profiles WHERE user_id = $1`,
+      `SELECT display_name AS "authorName", city AS "authorCity" FROM profiles WHERE user_id = $1`,
       [userId],
     );
     const userPhoto = await client.query(
@@ -243,7 +244,7 @@ async function updatePost(
     );
 
     const userProf = await client.query(
-      `SELECT display_name AS "authorName" FROM profiles WHERE user_id = $1`,
+      `SELECT display_name AS "authorName", city AS "authorCity" FROM profiles WHERE user_id = $1`,
       [userId],
     );
     const userPhoto = await client.query(
