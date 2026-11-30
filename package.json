@@ -1,6 +1,6 @@
 {
   "name": "lovydate-backend",
-  "version": "1.0.0",
+  "version": "1.0.10",
   "description": "LovyDate High-Performance Production Backend",
   "main": "src/server.js",
   "type": "commonjs",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1123.0",
     "@socket.io/redis-adapter": "^8.3.0",
+    "@tensorflow/tfjs": "^4.22.0",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.41.0",
     "cors": "^2.8.5",
@@ -33,6 +34,7 @@
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
     "nodemailer": "^9.1.0",
+    "nsfwjs": "^4.4.0",
     "pg": "^8.13.3",
     "sharp": "^0.33.5",
     "socket.io": "^4.8.1",
