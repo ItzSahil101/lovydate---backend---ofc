@@ -1,4 +1,5 @@
 const notificationRepo = require('./notifications.repository');
+const { sendPushToUser } = require('../../infrastructure/firebase/fcm');
 const { query } = require('../../infrastructure/database/pool');
 
 async function getNotifications(userId, limit = 40) {
@@ -18,7 +19,24 @@ async function markAllAsRead(userId) {
 }
 
 async function createNotification(data) {
-  return notificationRepo.createNotification(data);
+  const notification = await notificationRepo.createNotification(data);
+  if (!notification) return null;
+
+  if (['like', 'comment'].includes(data.type)) {
+    void sendPushToUser(data.recipientId, {
+      title: data.type === 'like' ? 'New like' : 'New comment',
+      body: data.message || 'You have a new notification',
+      data: {
+        type: data.type,
+        notificationId: notification.id,
+        entityId: data.entityId || '',
+      },
+    }).catch((err) => {
+      console.warn('[FCM] Notification push failed:', err.message);
+    });
+  }
+
+  return notification;
 }
 
 // Extract mentions like @JaneDoe or @jane_doe from text, find user IDs and send notifications
