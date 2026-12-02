@@ -1,8 +1,8 @@
 const redis = require('../infrastructure/redis/client');
 const { CACHE_KEYS } = require('../config/constants');
-const { RateLimitError } = require('../shared/errors');
+const { RateLimitError, AppError } = require('../shared/errors');
 
-function rateLimiter({ action = 'general', max = 60, windowSeconds = 60 }) {
+function rateLimiter({ action = 'general', max = 60, windowSeconds = 60, failClosed = false }) {
   return async (req, res, next) => {
     const key = req.user?.userId || req.ip;
     const redisKey = CACHE_KEYS.RATE_LIMIT(key, action);
@@ -26,6 +26,9 @@ function rateLimiter({ action = 'general', max = 60, windowSeconds = 60 }) {
 
       next();
     } catch {
+      if (failClosed) {
+        return next(new AppError('Rate limiting temporarily unavailable.', 503, 'RATE_LIMITER_UNAVAILABLE'));
+      }
       next();
     }
   };

@@ -1,4 +1,4 @@
-﻿const { test, before, beforeEach, after } = require('node:test');
+const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +30,7 @@ const chat = require('../src/modules/chat/chat.service');
 const chatRepo = require('../src/modules/chat/chat.repository');
 const discovery = require('../src/modules/discovery/discovery.service');
 const discoveryRepo = require('../src/modules/discovery/discovery.repository');
+const likesRepo = require('../src/modules/likes/likes.repository');
 const { decodeCursor } = require('../src/shared/cursor');
 
 const alice = '00000000-0000-4000-8000-000000000001';
@@ -50,6 +51,10 @@ before(async () => {
     await db.exec(migration(file));
   }
   await db.exec(migration('011_chat_message_actions.sql')); // migration is repeat-safe
+
+  for (const statement of migration('023_discovery_reset_undo.sql').split(';').map((s) => s.trim()).filter(Boolean)) {
+    await db.exec(statement);
+  }
 });
 after(async () => db.close());
 
@@ -180,4 +185,101 @@ test('Discover pagination advances and does not repeat previous profiles', async
   assert.equal(second.items.length, 1);
   assert.notEqual(second.items[0].id, first.items[0].id);
   assert.equal(second.hasMore, false);
+});
+
+test('Discover undo reverses the latest Pass', async () => {
+  await likesRepo.insertPass(alice, carol, true);
+
+  const result = await likesRepo.undoLatestDiscoveryAction(alice);
+
+  assert.equal(result.undone, true);
+  assert.equal(result.action, 'pass');
+
+  const pass = await query(
+    'SELECT 1 FROM passes WHERE source_user_id = $1 AND target_user_id = $2',
+    [alice, carol]
+  );
+  assert.equal(pass.rows.length, 0);
+});
+
+test('Discover undo removes the latest outgoing Like', async () => {
+  await likesRepo.recordLikeAndCheckMatch(alice, carol, true);
+
+  const result = await likesRepo.undoLatestDiscoveryAction(alice);
+
+  assert.equal(result.undone, true);
+  assert.equal(result.action, 'like');
+
+  const like = await query(
+    'SELECT 1 FROM likes WHERE source_user_id = $1 AND target_user_id = $2',
+    [alice, carol]
+  );
+  assert.equal(like.rows.length, 0);
+});
+
+test('Discover undo deactivates a Match but preserves its conversation', async () => {
+  await likesRepo.recordLikeAndCheckMatch(alice, carol, true);
+  await likesRepo.recordLikeAndCheckMatch(carol, alice);
+
+  const result = await likesRepo.undoLatestDiscoveryAction(alice);
+
+  assert.equal(result.undone, true);
+  assert.equal(result.action, 'like');
+
+  const match = await query(
+    `SELECT unmatched_at FROM matches
+     WHERE user_one_id = $1 AND user_two_id = $2`,
+    [alice, carol]
+  );
+  assert.ok(match.rows[0].unmatched_at);
+
+  const conversationResult = await query(
+    `SELECT c.id FROM conversations c
+     JOIN matches m ON m.id = c.match_id
+     WHERE m.user_one_id = $1 AND m.user_two_id = $2`,
+    [alice, carol]
+  );
+  assert.equal(conversationResult.rows.length, 1);
+});
+test('Discover Reset restores previously passed and liked profiles', async () => {
+  await likesRepo.insertPass(alice, carol, true);
+  await likesRepo.recordLikeAndCheckMatch(alice, dave, true);
+
+  const normalFeed = await discovery.getDiscoveryFeed(alice);
+  assert.equal(normalFeed.items.some((p) => p.id === carol), false);
+  assert.equal(normalFeed.items.some((p) => p.id === dave), false);
+
+  const resetFeed = await discovery.getDiscoveryFeed(alice, 20, null, null, true);
+  assert.equal(resetFeed.items.some((p) => p.id === carol), true);
+  assert.equal(resetFeed.items.some((p) => p.id === dave), true);
+
+  const likedProfile = resetFeed.items.find((p) => p.id === dave);
+  assert.equal(likedProfile.alreadyLiked, true);
+});
+
+test('Discover Reset still excludes blocked profiles', async () => {
+  await likesRepo.insertPass(alice, carol, true);
+  await query(
+    'INSERT INTO blocks (blocker_user_id, blocked_user_id) VALUES ($1, $2)',
+    [alice, carol]
+  );
+
+  const resetFeed = await discovery.getDiscoveryFeed(alice, 20, null, null, true);
+  assert.equal(resetFeed.items.some((p) => p.id === carol), false);
+});
+test('Discover Everyone filter includes profiles of different genders', async () => {
+  await query(
+    `UPDATE profiles SET gender = 'Man' WHERE user_id = $1`,
+    [dave]
+  );
+
+  const womenFeed = await discovery.getDiscoveryFeed(
+    alice, 20, null, { gender: 'Woman' }
+  );
+  assert.equal(womenFeed.items.some((p) => p.id === dave), false);
+
+  const everyoneFeed = await discovery.getDiscoveryFeed(
+    alice, 20, null, { gender: 'Everyone' }
+  );
+  assert.equal(everyoneFeed.items.some((p) => p.id === dave), true);
 });

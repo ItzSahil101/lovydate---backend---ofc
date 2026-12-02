@@ -1,5 +1,5 @@
 
-const { query } = require('../../../infrastructure/database/pool');
+const { query, withTransaction } = require('../../../infrastructure/database/pool');
 
 async function listFeedContent({ status = 'all', limit = 25, cursor }) {
   const conditions = [];
@@ -103,6 +103,7 @@ async function listPhotos({ status = 'all', limit = 25, cursor }) {
     FROM (
       SELECT
         ph.id,
+        NULL::uuid AS "postId",
         ph.user_id AS "userId",
         ph.url,
         ph.is_primary AS "isPrimary",
@@ -126,6 +127,7 @@ async function listPhotos({ status = 'all', limit = 25, cursor }) {
 
       SELECT
         ph.id,
+        po.id AS "postId",
         po.user_id AS "userId",
         ph.url,
         false AS "isPrimary",
@@ -253,8 +255,16 @@ async function updateContentModerationStatus(contentType, contentId, status) {
       [status, contentId]
     );
   } else if (contentType === 'photo' || contentType === 'photos') {
+    const photoStatus = status === 'removed' ? 'rejected' : status;
     await query(
       `UPDATE profile_photos SET moderation_status = $1 WHERE id = $2`,
+      [photoStatus, contentId]
+    );
+  } else if (contentType === 'post_photo') {
+    await query(
+      `UPDATE posts
+       SET moderation_status = $1, updated_at = NOW()
+       WHERE id = (SELECT post_id FROM post_photos WHERE id = $2)`,
       [status, contentId]
     );
   } else if (contentType === 'comment' || contentType === 'comments') {
@@ -265,10 +275,46 @@ async function updateContentModerationStatus(contentType, contentId, status) {
   }
 }
 
+
+async function deleteStoryByAdmin({ storyId, adminId, adminEmail, reason, ipAddress }) {
+  return withTransaction(async (client) => {
+    const result = await client.query(
+      `UPDATE stories
+       SET deleted_at = NOW()
+       WHERE id = $1
+         AND deleted_at IS NULL
+       RETURNING id, user_id AS "userId"`,
+      [storyId]
+    );
+
+    const deleted = result.rows[0] || null;
+    if (!deleted) return null;
+
+    await client.query(
+      `INSERT INTO admin_audit_logs
+         (admin_id, admin_email, action, target_type, target_id,
+          reason, details, ip_address)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        adminId,
+        adminEmail,
+        'STORY_DELETED_BY_ADMIN',
+        'story',
+        deleted.id,
+        reason,
+        JSON.stringify({ storyOwnerId: deleted.userId }),
+        ipAddress || null,
+      ]
+    );
+
+    return deleted;
+  });
+}
 module.exports = {
   listFeedContent,
   listPhotos,
   listComments,
   listProfilesPendingReview,
+  deleteStoryByAdmin,
   updateContentModerationStatus,
 };

@@ -6,6 +6,9 @@ const STORY_ACCESS_SQL = `
   AND s.expires_at > NOW()
   AND (
     s.user_id = $1
+    OR s.moderation_status = 'approved'
+  )  AND (
+    s.user_id = $1
     OR (
       NOT EXISTS (
         SELECT 1
@@ -97,7 +100,7 @@ async function createStory(userId, data, allowedViewerIds = []) {
          media_size_bytes, duration_seconds, caption,
          visibility, moderation_status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
        RETURNING
          id, user_id AS "userId", media_key AS "mediaKey",
          media_type AS "mediaType", mime_type AS "mimeType",
@@ -208,7 +211,16 @@ async function getStoriesForViewer(viewerId, limit = 50) {
          WHERE sv.story_id = s.id AND sv.viewer_user_id = $1
        ) AS "viewed",
        (SELECT COUNT(*)::int FROM story_reactions sr WHERE sr.story_id = s.id) AS "reactionCount",
-       (SELECT sr.reaction FROM story_reactions sr WHERE sr.story_id = s.id AND sr.user_id = $1 LIMIT 1) AS "myReaction"
+       (SELECT sr.reaction FROM story_reactions sr WHERE sr.story_id = s.id AND sr.user_id = $1 LIMIT 1) AS "myReaction",
+       EXISTS (
+         SELECT 1
+         FROM matches m
+         WHERE (
+           (m.user_one_id = $1 AND m.user_two_id = s.user_id)
+           OR (m.user_two_id = $1 AND m.user_one_id = s.user_id)
+         )
+         AND m.unmatched_at IS NULL
+       ) AS "isMatch"
      FROM stories s
      JOIN profiles p ON p.user_id = s.user_id
      WHERE ${STORY_ACCESS_SQL}
@@ -434,11 +446,3 @@ module.exports = {
   createStoryReply,
   getStoryReplies,
 };
-
-
-
-
-
-
-
-

@@ -304,8 +304,32 @@ async function markConversationRead(conversationId, userId, lastMessageId) {
   );
 }
 
+async function canUserAccessMedia(key, userId) {
+  const res = await query(
+    `SELECT 1
+     FROM messages msg
+     INNER JOIN conversation_members cm
+       ON cm.conversation_id = msg.conversation_id
+     WHERE cm.user_id = $2
+       AND msg.media_url IS NOT NULL
+       AND RIGHT(msg.media_url, LENGTH($1) + 1) = '/' || $1
+       AND msg.is_unsent = FALSE
+       AND NOT EXISTS (
+         SELECT 1
+         FROM message_deletions md
+         WHERE md.message_id = msg.id
+           AND md.user_id = $2
+       )
+     LIMIT 1`,
+    [key, userId]
+  );
+
+  return res.rows.length > 0;
+}
+
 module.exports = {
   isConversationMember,
+  canUserAccessMedia,
   getConversationsForUser,
   getConversationDetails,
   getMessages,

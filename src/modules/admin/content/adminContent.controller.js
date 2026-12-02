@@ -48,6 +48,20 @@ async function removeContent(req, res, next) {
   }
 }
 
+async function deleteStoryByAdmin(req, res, next) {
+  try {
+    const result = await contentService.deleteStoryByAdmin({
+      storyId: req.params.storyId,
+      reason: req.body?.reason,
+      admin: req.admin,
+      ipAddress: req.ip || req.connection.remoteAddress,
+    });
+
+    res.status(200).json({ data: result });
+  } catch (err) {
+    next(err);
+  }
+}
 async function restoreContent(req, res, next) {
   try {
     const { contentType, contentId } = req.params;
@@ -78,5 +92,6 @@ module.exports = {
   listProfiles,
   removeContent,
   restoreContent,
+  deleteStoryByAdmin,
   approvePhoto,
 };

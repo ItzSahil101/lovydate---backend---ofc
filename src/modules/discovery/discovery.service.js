@@ -56,7 +56,7 @@ async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cur
   const cacheKey = CACHE_KEYS.DISCOVERY_CANDIDATES(userId);
   let candidateIds = null;
 
-  if (cursor) {
+  if (cursor && !includePreviouslyActed) {
     try {
       candidateIds = await redis.lrange(cacheKey, 0, -1);
     } catch {}

@@ -82,6 +82,8 @@ router.get("/:key", mediaController.getMediaFile);
 
 router.use(requireAuth);
 
+router.get("/private/:key", mediaController.getPrivateMediaFile);
+
 router.post(
   "/upload",
   rateLimiter({ action: "media-upload", max: 30, windowSeconds: 60 }),

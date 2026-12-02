@@ -3,43 +3,68 @@ const {
   getFileFromS3,
   getMediaKind,
   readMp4DurationSeconds,
-} = require('./media.service');
-const { success } = require('../../shared/response');
-const { AppError, BadRequestError } = require('../../shared/errors');
+} = require("./media.service");
+const { success } = require("../../shared/response");
+const { AppError, BadRequestError } = require("../../shared/errors");
+
+const { canUserAccessMedia } = require("../chat/chat.repository");
 
 async function getMediaFile(req, res, next) {
   try {
     const { key } = req.params;
-    if (!key || key.includes('..') || key.includes('/') || key.includes('\\')) {
-      return res.status(400).json({ error: { code: 'INVALID_KEY', message: 'Invalid media key' } });
+
+    if (key && key.startsWith("chat-")) {
+      return res.status(404).json({
+        error: { code: "NOT_FOUND", message: "Media not found" },
+      });
+    }
+
+    if (!key || key.includes("..") || key.includes("/") || key.includes("\\")) {
+      return res
+        .status(400)
+        .json({ error: { code: "INVALID_KEY", message: "Invalid media key" } });
     }
 
     try {
-      const { stream, contentType, contentLength, eTag, lastModified } = await getFileFromS3(key);
+      const { stream, contentType, contentLength, eTag, lastModified } =
+        await getFileFromS3(key);
 
-      if (eTag) res.setHeader('ETag', eTag);
-      if (lastModified) res.setHeader('Last-Modified', new Date(lastModified).toUTCString());
+      if (eTag) res.setHeader("ETag", eTag);
+      if (lastModified)
+        res.setHeader("Last-Modified", new Date(lastModified).toUTCString());
 
-      if (req.headers['if-none-match'] && req.headers['if-none-match'] === eTag) {
+      if (
+        req.headers["if-none-match"] &&
+        req.headers["if-none-match"] === eTag
+      ) {
         return res.status(304).end();
       }
 
-      res.setHeader('Content-Type', contentType || 'image/jpeg');
-      if (contentLength) res.setHeader('Content-Length', contentLength);
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader("Content-Type", contentType || "image/jpeg");
+      if (contentLength) res.setHeader("Content-Length", contentLength);
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Access-Control-Allow-Origin", "*");
 
       return stream.pipe(res);
     } catch (s3Err) {
-      if (s3Err.name === 'NoSuchKey' || s3Err.name === 'NotFound' || s3Err.$metadata?.httpStatusCode === 404) {
-        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Media not found' } });
+      if (
+        s3Err.name === "NoSuchKey" ||
+        s3Err.name === "NotFound" ||
+        s3Err.$metadata?.httpStatusCode === 404
+      ) {
+        return res
+          .status(404)
+          .json({ error: { code: "NOT_FOUND", message: "Media not found" } });
       }
       if (s3Err instanceof AppError) throw s3Err;
-      console.error(`[MediaController] Could not read ${key} from S3:`, s3Err.message);
+      console.error(
+        `[MediaController] Could not read ${key} from S3:`,
+        s3Err.message,
+      );
       throw new AppError(
-        'Media storage is temporarily unavailable. Please try again.',
+        "Media storage is temporarily unavailable. Please try again.",
         503,
-        'MEDIA_STORAGE_UNAVAILABLE'
+        "MEDIA_STORAGE_UNAVAILABLE",
       );
     }
   } catch (err) {
@@ -50,15 +75,19 @@ async function getMediaFile(req, res, next) {
 async function uploadSingle(req, res, next) {
   try {
     if (!req.file) {
-      throw new BadRequestError('No image file provided', 'FILE_REQUIRED');
+      throw new BadRequestError("No image file provided", "FILE_REQUIRED");
     }
     const uploaded = await uploadFileToS3(req.file);
-    return success(res, {
-      url: uploaded.url,
-      filename: uploaded.key,
-      size: uploaded.size,
-      mimetype: uploaded.mimetype,
-    }, 201);
+    return success(
+      res,
+      {
+        url: uploaded.url,
+        filename: uploaded.key,
+        size: uploaded.size,
+        mimetype: uploaded.mimetype,
+      },
+      201,
+    );
   } catch (err) {
     next(err);
   }
@@ -67,10 +96,10 @@ async function uploadSingle(req, res, next) {
 async function uploadMultiple(req, res, next) {
   try {
     if (!req.files || req.files.length === 0) {
-      throw new BadRequestError('No image files provided', 'FILES_REQUIRED');
+      throw new BadRequestError("No image files provided", "FILES_REQUIRED");
     }
     const photos = await Promise.all(
-      req.files.map((file) => uploadFileToS3(file))
+      req.files.map((file) => uploadFileToS3(file)),
     );
     return success(
       res,
@@ -82,7 +111,7 @@ async function uploadMultiple(req, res, next) {
           mimetype: p.mimetype,
         })),
       },
-      201
+      201,
     );
   } catch (err) {
     next(err);
@@ -92,44 +121,88 @@ async function uploadMultiple(req, res, next) {
 async function uploadChatMedia(req, res, next) {
   try {
     if (!req.file) {
-      throw new BadRequestError('No chat media file provided', 'FILE_REQUIRED');
+      throw new BadRequestError("No chat media file provided", "FILE_REQUIRED");
     }
 
     const kind = getMediaKind(req.file.mimetype);
     let durationSeconds = Number(req.body.durationSeconds || 0);
 
-    if (kind === 'video') {
+    if (kind === "video") {
       durationSeconds = readMp4DurationSeconds(req.file.buffer);
       if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
         throw new BadRequestError(
-          'Could not read the video duration. Please choose another MP4 or MOV file.',
-          'INVALID_VIDEO'
+          "Could not read the video duration. Please choose another MP4 or MOV file.",
+          "INVALID_VIDEO",
         );
       }
       if (durationSeconds > 90) {
         throw new BadRequestError(
-          'Videos must be 1 minute 30 seconds or shorter',
-          'VIDEO_TOO_LONG'
+          "Videos must be 1 minute 30 seconds or shorter",
+          "VIDEO_TOO_LONG",
         );
       }
     }
 
-    const uploaded = await uploadFileToS3(req.file);
-    return success(res, {
-      url: uploaded.url,
-      filename: uploaded.key,
-      size: uploaded.size,
-      mimetype: uploaded.mimetype,
-      kind,
-      durationSeconds: durationSeconds > 0 ? Math.ceil(durationSeconds) : null,
-    }, 201);
+    const uploaded = await uploadFileToS3(req.file, { private: true });
+    return success(
+      res,
+      {
+        url: uploaded.url,
+        filename: uploaded.key,
+        size: uploaded.size,
+        mimetype: uploaded.mimetype,
+        kind,
+        durationSeconds:
+          durationSeconds > 0 ? Math.ceil(durationSeconds) : null,
+      },
+      201,
+    );
   } catch (err) {
     next(err);
   }
 }
 
+async function getPrivateMediaFile(req, res, next) {
+  try {
+    const { key } = req.params;
+    const userId = req.user?.userId;
+
+    if (
+      !key ||
+      !key.startsWith("chat-") ||
+      key.includes("..") ||
+      key.includes("/") ||
+      key.includes("\\")
+    ) {
+      return res.status(404).json({
+        error: { code: "NOT_FOUND", message: "Media not found" },
+      });
+    }
+
+    const allowed = await canUserAccessMedia(key, userId);
+
+    if (!allowed) {
+      return res.status(404).json({
+        error: { code: "NOT_FOUND", message: "Media not found" },
+      });
+    }
+
+    const { stream, contentType, contentLength } = await getFileFromS3(key);
+
+    res.setHeader("Content-Type", contentType || "application/octet-stream");
+    if (contentLength) res.setHeader("Content-Length", contentLength);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    return stream.pipe(res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   getMediaFile,
+  getPrivateMediaFile,
   uploadSingle,
   uploadMultiple,
   uploadChatMedia,
