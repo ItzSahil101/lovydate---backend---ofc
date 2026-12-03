@@ -4,10 +4,8 @@ const { BadRequestError, ForbiddenError } = require('../../shared/errors');
 const STORY_ACCESS_SQL = `
   s.deleted_at IS NULL
   AND s.expires_at > NOW()
+  AND s.moderation_status <> 'rejected'
   AND (
-    s.user_id = $1
-    OR s.moderation_status = 'approved'
-  )  AND (
     s.user_id = $1
     OR (
       NOT EXISTS (
@@ -100,7 +98,7 @@ async function createStory(userId, data, allowedViewerIds = []) {
          media_size_bytes, duration_seconds, caption,
          visibility, moderation_status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved')
        RETURNING
          id, user_id AS "userId", media_key AS "mediaKey",
          media_type AS "mediaType", mime_type AS "mimeType",

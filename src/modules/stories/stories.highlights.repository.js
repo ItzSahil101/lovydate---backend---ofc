@@ -3,6 +3,7 @@ const { query, withTransaction } = require("../../infrastructure/database/pool")
 const HIGHLIGHT_STORY_ACCESS_SQL = `
   s.deleted_at IS NULL
   AND s.media_deleted_at IS NULL
+  AND s.moderation_status <> 'rejected'
   AND (
     s.expires_at > NOW()
     OR EXISTS (
@@ -14,8 +15,7 @@ const HIGHLIGHT_STORY_ACCESS_SQL = `
   AND (
     s.user_id = $1
     OR (
-      s.moderation_status = 'approved'
-      AND NOT EXISTS (
+      NOT EXISTS (
         SELECT 1
         FROM blocks b
         WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = s.user_id)

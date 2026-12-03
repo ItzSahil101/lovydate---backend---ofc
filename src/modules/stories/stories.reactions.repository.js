@@ -8,11 +8,11 @@ async function setStoryReaction(storyId, userId, reaction) {
      WHERE s.id = $1
        AND s.deleted_at IS NULL
        AND s.expires_at > NOW()
+       AND s.moderation_status <> 'rejected'
        AND (
          s.user_id = $2
          OR (
-           s.moderation_status = 'approved'
-           AND NOT EXISTS (
+           NOT EXISTS (
              SELECT 1 FROM blocks b
              WHERE (b.blocker_user_id = $2 AND b.blocked_user_id = s.user_id)
                 OR (b.blocker_user_id = s.user_id AND b.blocked_user_id = $2)

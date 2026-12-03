@@ -20,8 +20,8 @@ const IMAGE_FORMATS = {
     mimetype: "image/webp",
   },
   "image/gif": {
-    extension: ".jpg",
-    mimetype: "image/jpeg",
+    extension: ".gif",
+    mimetype: "image/gif",
   },
   "image/tiff": {
     extension: ".jpg",
@@ -233,6 +233,17 @@ async function optimizeImage(file) {
 
   const detected = await validateImageBuffer(file);
 
+  if (detected.mime === "image/gif") {
+    const originalName = path.parse(file.originalname || "upload").name;
+
+    return {
+      ...file,
+      mimetype: "image/gif",
+      originalname: `${originalName}.gif`,
+      size: file.buffer.length,
+    };
+  }
+
   try {
     const pipeline = sharp(file.buffer, {
       limitInputPixels: 40_000_000,
@@ -437,7 +448,9 @@ async function uploadFileToS3(file, options = {}) {
   }
 
   const ext =
-    path.extname(optimizedFile.originalname || "").toLowerCase() || ".jpg";
+    optimizedFile.mimetype === "video/mp4"
+      ? ".mp4"
+      : path.extname(optimizedFile.originalname || "").toLowerCase() || ".jpg";
 
   const key = options.story
     ? `stories/${uuidv4()}${ext}`

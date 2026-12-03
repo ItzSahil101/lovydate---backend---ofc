@@ -116,7 +116,7 @@ test("Stories test database initializes successfully", async () => {
   assert.equal(result.rows.length, 6);
 });
 
-test("Pending stories are visible to their owner but hidden from other users", async () => {
+test("New stories are automatically approved and visible to eligible viewers", async () => {
   const story = await storiesRepo.createStory(alice, {
     mediaKey: "stories/alice/pending-test.jpg",
     mediaType: "image",
@@ -128,19 +128,11 @@ test("Pending stories are visible to their owner but hidden from other users", a
   });
 
   assert.ok(story.id);
-  assert.equal(story.moderationStatus, "pending");
+  assert.equal(story.moderationStatus, "approved");
 
   const ownerView = await storiesRepo.getStoryForViewer(story.id, alice);
   assert.ok(ownerView);
   assert.equal(ownerView.userId, alice);
-
-  const otherView = await storiesRepo.getStoryForViewer(story.id, bob);
-  assert.equal(otherView, null);
-
-  await query(
-    "UPDATE stories SET moderation_status = 'approved' WHERE id = $1",
-    [story.id],
-  );
 
   const approvedView = await storiesRepo.getStoryForViewer(story.id, bob);
   assert.ok(approvedView);
@@ -410,7 +402,7 @@ test("Failed media cleanup records errors and allows retry after cooldown", asyn
   assert.equal(retried.cleanupAttempts, 2);
 });
 
-test("Story feed and media-key lookup respect visibility and moderation", async () => {
+test("Story feed and media-key lookup include automatically approved stories", async () => {
   const approved = await storiesRepo.createStory(alice, {
     mediaKey: "stories/alice/feed-approved.jpg",
     mediaType: "image",
@@ -444,20 +436,16 @@ test("Story feed and media-key lookup respect visibility and moderation", async 
   assert.ok(byKey);
   assert.equal(byKey.id, approved.id);
 
-  assert.equal(
-    await storiesRepo.getStoryByMediaKeyForViewer(
-      "stories/alice/feed-pending.jpg",
-      bob,
-    ),
-    null,
+  const pendingByKey = await storiesRepo.getStoryByMediaKeyForViewer(
+    "stories/alice/feed-pending.jpg",
+    bob,
   );
+  assert.ok(pendingByKey);
+  assert.equal(pendingByKey.moderationStatus, "approved");
 
   const feed = await storiesRepo.getStoriesForViewer(bob);
   assert.ok(feed.some((item) => item.id === approved.id));
-  assert.equal(
-    feed.some((item) => item.id === pending.id),
-    false,
-  );
+  assert.ok(feed.some((item) => item.id === pending.id));
 });
 
 test("Story reactions update an existing reaction instead of creating duplicates", async () => {
