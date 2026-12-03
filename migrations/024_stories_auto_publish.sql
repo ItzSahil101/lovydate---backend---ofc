@@ -1,4 +1,4 @@
-﻿ALTER TABLE stories
+ALTER TABLE stories
   ALTER COLUMN moderation_status SET DEFAULT 'approved';
 
 UPDATE stories
