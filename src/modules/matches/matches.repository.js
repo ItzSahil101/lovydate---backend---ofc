@@ -107,6 +107,11 @@ async function getMatchesSummary(userId) {
         WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = l.source_user_id)
            OR (b.blocker_user_id = l.source_user_id AND b.blocked_user_id = $1)
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM passes ps
+        WHERE ps.source_user_id = $1
+          AND ps.target_user_id = l.source_user_id
+      )
     ORDER BY l.created_at DESC
     LIMIT 30
   `;
