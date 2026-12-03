@@ -26,7 +26,7 @@ function calculateCompletion(profile) {
   return Math.min(100, Math.round(score));
 }
 
-async function getProfileByUserId(userId) {
+async function getProfileByUserId(userId, viewerUserId = null) {
   const profileRes = await query(
     `SELECT
        p.user_id AS "userId",
@@ -56,9 +56,7 @@ p.onboarding_completed AS "onboardingCompleted",
      FROM profiles p
      JOIN users u ON u.id = p.user_id
      LEFT JOIN user_locations ul ON ul.user_id = p.user_id
-     WHERE p.user_id = $1`,
-    [userId]
-  );
+     WHERE p.user_id = $1`, [userId, viewerUserId]);
 
   if (profileRes.rows.length === 0) return null;
   const profile = profileRes.rows[0];
@@ -321,7 +319,7 @@ async function updateProfile(userId, patch) {
     }
   });
 
-  return getProfileByUserId(userId);
+  return getProfileByUserId(userId, userId);
 }
 
 async function searchProfiles(searchTerm, limit = 20, viewerUserId = null) {
@@ -377,7 +375,7 @@ async function getProfileByName(displayName, viewerUserId = null) {
   if (check.rows.length === 0) {
     return null;
   }
-  return getProfileByUserId(check.rows[0].user_id);
+  return getProfileByUserId(check.rows[0].user_id, viewerUserId);
 }
 
 async function getPrivacySettings(userId) {

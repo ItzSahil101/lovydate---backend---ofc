@@ -22,7 +22,7 @@ async function getPublicProfile(userId, viewerUserId) {
     }
   } catch {}
 
-  const profile = await profileRepo.getProfileByUserId(userId);
+  const profile = await profileRepo.getProfileByUserId(userId, viewerUserId || null);
   if (!profile) {
     throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
   }
@@ -52,7 +52,7 @@ async function getPublicProfile(userId, viewerUserId) {
 }
 
 async function getMyProfile(userId) {
-  const profile = await profileRepo.getProfileByUserId(userId);
+  const profile = await profileRepo.getProfileByUserId(userId, userId);
   if (!profile) {
     throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
   }
