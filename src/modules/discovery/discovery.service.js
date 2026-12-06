@@ -1,3 +1,4 @@
+const { getProgressiveImageUrls } = require("../media/media.service");
 const redis = require('../../infrastructure/redis/client');
 const { CACHE_KEYS, CACHE_TTL, DISCOVERY, QUEUE_NAMES } = require('../../config/constants');
 const { addJob } = require('../../infrastructure/queue/queueManager');
@@ -101,7 +102,7 @@ async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cur
       isVerified: p.isVerified === true,
       alreadyLiked: p.alreadyLiked === true,
       relationshipGoal: p.relationshipGoal,
-      photos: p.photos && p.photos.length > 0 ? p.photos.map((ph) => ph.url || ph) : [],
+      photos: p.photos && p.photos.length > 0 ? p.photos.map((ph) => getProgressiveImageUrls(ph.url || ph)) : [],
       interests: p.interests && p.interests.length > 0 ? p.interests.map((i) => i.name || i) : [],
     }));
 

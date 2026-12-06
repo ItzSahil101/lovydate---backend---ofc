@@ -523,7 +523,7 @@ async function uploadFileToS3(file, options = {}) {
 
   let lqipKey = null;
 
-  if (options.story && optimizedFile.mimetype?.startsWith("image/")) {
+  if ((options.story || options.profile) && optimizedFile.mimetype?.startsWith("image/")) {
     try {
       const lqipBuffer = await sharp(optimizedFile.buffer, {
         limitInputPixels: 40_000_000,
@@ -553,6 +553,7 @@ async function uploadFileToS3(file, options = {}) {
   return {
     key,
     lqipKey,
+    lqipUrl: lqipKey ? getPublicUrl(lqipKey) : null,
     previewKey,
     previewUrl: previewKey ? getPublicUrl(previewKey) : null,
     url: options.story
@@ -626,17 +627,34 @@ async function deleteAccountMedia(keys) {
     ];
 
     if (!key.startsWith("chat-")) {
-      deletions.push(s3Client.send(new DeleteObjectCommand({
-        Bucket: env.s3.bucket,
-        Key: `${key}.preview.jpg`,
-      })));
+      deletions.push(
+        s3Client.send(new DeleteObjectCommand({
+          Bucket: env.s3.bucket,
+          Key: `${key}.preview.jpg`,
+        })),
+        s3Client.send(new DeleteObjectCommand({
+          Bucket: env.s3.bucket,
+          Key: `${key}.lqip.jpg`,
+        }))
+      );
     }
 
     await Promise.all(deletions);
   }));
 }
+
+function getProgressiveImageUrls(url) {
+  const key = getAccountMediaKey(url);
+
+  return {
+    url,
+    previewUrl: key ? getPublicUrl(`${key}.preview.jpg`) : null,
+    lqipUrl: key ? getPublicUrl(`${key}.lqip.jpg`) : null,
+  };
+}
 module.exports = {
   getAccountMediaKey,
+  getProgressiveImageUrls,
   deleteAccountMedia,
   uploadFileToS3,
   deleteStoryMedia,

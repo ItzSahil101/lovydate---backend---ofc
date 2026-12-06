@@ -77,11 +77,12 @@ async function uploadSingle(req, res, next) {
     if (!req.file) {
       throw new BadRequestError("No image file provided", "FILE_REQUIRED");
     }
-    const uploaded = await uploadFileToS3(req.file);
+    const uploaded = await uploadFileToS3(req.file, { profile: !req.path.includes("feed-upload") });
     return success(
       res,
       {
         url: uploaded.url,
+        previewUrl: uploaded.previewUrl,
         filename: uploaded.key,
         size: uploaded.size,
         mimetype: uploaded.mimetype,
@@ -106,6 +107,7 @@ async function uploadMultiple(req, res, next) {
       {
         photos: photos.map((p) => ({
           url: p.url,
+          previewUrl: p.previewUrl,
           filename: p.key,
           size: p.size,
           mimetype: p.mimetype,
