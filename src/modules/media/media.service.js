@@ -362,10 +362,20 @@ async function deleteStoryMedia(key) {
     throw new AppError("Invalid story media key.", 400, "INVALID_MEDIA_KEY");
   }
 
-  await s3Client.send(new DeleteObjectCommand({
-    Bucket: env.s3.bucket,
-    Key: key,
-  }));
+  await Promise.all([
+    s3Client.send(new DeleteObjectCommand({
+      Bucket: env.s3.bucket,
+      Key: key,
+    })),
+    s3Client.send(new DeleteObjectCommand({
+      Bucket: env.s3.bucket,
+      Key: `${key}.preview.jpg`,
+    })),
+    s3Client.send(new DeleteObjectCommand({
+      Bucket: env.s3.bucket,
+      Key: `${key}.lqip.jpg`,
+    })),
+  ]);
 }
 async function uploadFileToS3(file, options = {}) {
   if (!env.s3.configured) {
@@ -478,8 +488,73 @@ async function uploadFileToS3(file, options = {}) {
     );
   }
 
+  let previewKey = null;
+
+  if (optimizedFile.mimetype?.startsWith("image/") && !options.private) {
+    try {
+      const previewBuffer = await sharp(optimizedFile.buffer, {
+        limitInputPixels: 40_000_000,
+        animated: false,
+      })
+        .rotate()
+        .resize({
+          width: 480,
+          height: 640,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .jpeg({ quality: 48, mozjpeg: true })
+        .toBuffer();
+
+      previewKey = `${key}.preview.jpg`;
+
+      await s3Client.send(new PutObjectCommand({
+        Bucket: env.s3.bucket,
+        Key: previewKey,
+        Body: previewBuffer,
+        ContentType: "image/jpeg",
+        CacheControl: "public, max-age=31536000, immutable",
+      }));
+    } catch (previewError) {
+      previewKey = null;
+      console.warn("[MediaService] Preview generation failed:", previewError.message);
+    }
+  }
+
+  let lqipKey = null;
+
+  if (options.story && optimizedFile.mimetype?.startsWith("image/")) {
+    try {
+      const lqipBuffer = await sharp(optimizedFile.buffer, {
+        limitInputPixels: 40_000_000,
+        animated: false,
+      })
+        .rotate()
+        .resize(24, 32, { fit: "inside", withoutEnlargement: true })
+        .blur(3)
+        .jpeg({ quality: 30 })
+        .toBuffer();
+
+      lqipKey = `${key}.lqip.jpg`;
+
+      await s3Client.send(new PutObjectCommand({
+        Bucket: env.s3.bucket,
+        Key: lqipKey,
+        Body: lqipBuffer,
+        ContentType: "image/jpeg",
+        CacheControl: "public, max-age=31536000, immutable",
+      }));
+    } catch (error) {
+      lqipKey = null;
+      console.warn("[MediaService] LQIP generation failed:", error.message);
+    }
+  }
+
   return {
     key,
+    lqipKey,
+    previewKey,
+    previewUrl: previewKey ? getPublicUrl(previewKey) : null,
     url: options.story
       ? null
       : options.private
@@ -543,10 +618,21 @@ async function deleteAccountMedia(keys) {
       throw new AppError('Invalid media key.', 400, 'INVALID_MEDIA_KEY');
     }
 
-    await s3Client.send(new DeleteObjectCommand({
-      Bucket: env.s3.bucket,
-      Key: key,
-    }));
+    const deletions = [
+      s3Client.send(new DeleteObjectCommand({
+        Bucket: env.s3.bucket,
+        Key: key,
+      })),
+    ];
+
+    if (!key.startsWith("chat-")) {
+      deletions.push(s3Client.send(new DeleteObjectCommand({
+        Bucket: env.s3.bucket,
+        Key: `${key}.preview.jpg`,
+      })));
+    }
+
+    await Promise.all(deletions);
   }));
 }
 module.exports = {

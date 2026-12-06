@@ -12,6 +12,18 @@ const highlightsRepository = require("./stories.highlights.repository");
 const { success } = require("../../shared/response");
 const { AppError, BadRequestError } = require("../../shared/errors");
 
+function addStoryMediaUrls(story) {
+  const base = `/api/v1/stories/${story.id}`;
+  const isImage = story.mediaType === "image";
+  return {
+    ...story,
+    mediaUrls: {
+      lqip: isImage ? `${base}/lqip` : null,
+      preview: isImage ? `${base}/preview` : null,
+      original: `${base}/media`,
+    },
+  };
+}
 async function uploadStory(req, res, next) {
   try {
     const userId = req.user?.userId;
@@ -158,7 +170,7 @@ async function uploadStory(req, res, next) {
       throw databaseError;
     }
 
-    return success(res, story, 201);
+    return success(res, addStoryMediaUrls(story), 201);
   } catch (error) {
     return next(error);
   }
@@ -283,6 +295,70 @@ async function getStoryMedia(req, res, next) {
     );
   }
 }
+
+async function getStoryPreview(req, res, next) {
+  try {
+    const viewerId = req.user?.userId;
+    const { storyId, highlightId } = req.params;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuid.test(storyId || "") || (highlightId && !uuid.test(highlightId))) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Story not found" } });
+    }
+
+    const story = highlightId
+      ? await highlightsRepository.getHighlightedStoryForViewer(highlightId, storyId, viewerId)
+      : await getStoryForViewer(storyId, viewerId);
+
+    if (!story || !story.mimeType?.startsWith("image/")) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Preview not found" } });
+    }
+
+    const media = await getFileFromS3(`${story.mediaKey}.preview.jpg`);
+
+    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return media.stream.pipe(res);
+  } catch (error) {
+    if (error.name === "NoSuchKey" || error.name === "NotFound" || error.$metadata?.httpStatusCode === 404) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Preview not found" } });
+    }
+    return next(error instanceof AppError ? error : new AppError("Story preview unavailable.", 503, "MEDIA_STORAGE_UNAVAILABLE"));
+  }
+}
+
+async function getStoryLqip(req, res, next) {
+  try {
+    const viewerId = req.user?.userId;
+    const { storyId, highlightId } = req.params;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuid.test(storyId || "") || (highlightId && !uuid.test(highlightId))) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Story not found" } });
+    }
+
+    const story = highlightId
+      ? await highlightsRepository.getHighlightedStoryForViewer(highlightId, storyId, viewerId)
+      : await getStoryForViewer(storyId, viewerId);
+
+    if (!story || !story.mimeType?.startsWith("image/")) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Preview not found" } });
+    }
+
+    const media = await getFileFromS3(`${story.mediaKey}.lqip.jpg`);
+
+    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return media.stream.pipe(res);
+  } catch (error) {
+    if (error.name === "NoSuchKey" || error.name === "NotFound" || error.$metadata?.httpStatusCode === 404) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "Preview not found" } });
+    }
+    return next(error instanceof AppError ? error : new AppError("Story preview unavailable.", 503, "MEDIA_STORAGE_UNAVAILABLE"));
+  }
+}
 async function listStories(req, res, next) {
   try {
     const userId = req.user?.userId;
@@ -293,7 +369,7 @@ async function listStories(req, res, next) {
 
     const stories = await getStoriesForViewer(userId, limit);
 
-    return success(res, stories);
+    return success(res, stories.map(addStoryMediaUrls));
   } catch (error) {
     return next(error);
   }
@@ -385,11 +461,6 @@ module.exports = {
   viewStory,
   deleteStoryHandler,
   getStoryMedia,
+  getStoryPreview,
+  getStoryLqip,
 };
-
-
-
-
-
-
-

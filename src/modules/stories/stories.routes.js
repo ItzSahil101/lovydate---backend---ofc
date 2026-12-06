@@ -46,6 +46,8 @@ router.use(requireAuth);
 // Story Highlights
 router.post("/highlights", rateLimiter({ action: "highlight-create", max: 10, windowSeconds: 60, failClosed: true }), highlightsController.createHighlight);
 router.get("/users/:userId/highlights", rateLimiter({ action: "highlight-list", max: 60, windowSeconds: 60, failClosed: true }), highlightsController.listUserHighlights);
+router.get("/highlights/:highlightId/stories/:storyId/lqip", rateLimiter({ action: "highlight-lqip", max: 60, windowSeconds: 60, failClosed: true }), storiesController.getStoryLqip);
+router.get("/highlights/:highlightId/stories/:storyId/preview", rateLimiter({ action: "highlight-preview", max: 60, windowSeconds: 60, failClosed: true }), storiesController.getStoryPreview);
 router.get("/highlights/:highlightId/stories/:storyId/media", rateLimiter({ action: "highlight-media", max: 60, windowSeconds: 60, failClosed: true }), storiesController.getStoryMedia);
 router.get("/highlights/:highlightId", rateLimiter({ action: "highlight-detail", max: 60, windowSeconds: 60, failClosed: true }), highlightsController.getHighlight);
 router.post("/highlights/:highlightId/stories", rateLimiter({ action: "highlight-add-story", max: 30, windowSeconds: 60, failClosed: true }), highlightsController.addStory);
@@ -69,6 +71,8 @@ router.delete(
 router.get("/", rateLimiter({ action: "story-list", max: 60, windowSeconds: 60, failClosed: true }), storiesController.listStories);
 router.post("/:storyId/view", rateLimiter({ action: "story-view", max: 60, windowSeconds: 60, failClosed: true }), storiesController.viewStory);
 router.delete("/:storyId", rateLimiter({ action: "story-delete", max: 10, windowSeconds: 60, failClosed: true }), storiesController.deleteStoryHandler);
+router.get("/:storyId/lqip", rateLimiter({ action: "story-lqip", max: 60, windowSeconds: 60, failClosed: true }), storiesController.getStoryLqip);
+router.get("/:storyId/preview", rateLimiter({ action: "story-preview", max: 60, windowSeconds: 60, failClosed: true }), storiesController.getStoryPreview);
 router.get("/:storyId/media", rateLimiter({ action: "story-media", max: 30, windowSeconds: 60, failClosed: true }), storiesController.getStoryMedia);
 
 router.get(

@@ -10,12 +10,29 @@ function validateUuid(value, label) {
   }
 }
 
+function addHighlightMediaUrls(highlight) {
+  return {
+    ...highlight,
+    stories: (highlight.stories || []).map(story => {
+      const base = `/api/v1/stories/highlights/${highlight.id}/stories/${story.id}`;
+      const isImage = story.mediaType === "image";
+      return {
+        ...story,
+        mediaUrls: {
+          lqip: isImage ? `${base}/lqip` : null,
+          preview: isImage ? `${base}/preview` : null,
+          original: `${base}/media`,
+        },
+      };
+    }),
+  };
+}
 async function createHighlight(req, res, next) {
   try {
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
 
     if (!title || title.length > 40) {
-      throw new BadRequestError("Highlight title must be 1–40 characters", "INVALID_TITLE");
+      throw new BadRequestError("Highlight title must be 1ï¿½40 characters", "INVALID_TITLE");
     }
 
     const result = await highlightsRepository.createHighlight(req.user.userId, title);
@@ -32,7 +49,7 @@ async function listUserHighlights(req, res, next) {
       req.params.userId,
       req.user.userId
     );
-    return success(res, result);
+    return success(res, addHighlightMediaUrls(result));
   } catch (error) {
     return next(error);
   }
@@ -52,7 +69,7 @@ async function getHighlight(req, res, next) {
       });
     }
 
-    return success(res, result);
+    return success(res, addHighlightMediaUrls(result));
   } catch (error) {
     return next(error);
   }
@@ -110,7 +127,7 @@ async function updateTitle(req, res, next) {
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
 
     if (!title || title.length > 40) {
-      throw new BadRequestError("Highlight title must be 1–40 characters", "INVALID_TITLE");
+      throw new BadRequestError("Highlight title must be 1ï¿½40 characters", "INVALID_TITLE");
     }
 
     const result = await highlightsRepository.updateHighlightTitle(
@@ -164,7 +181,7 @@ async function reorderStories(req, res, next) {
       storyIds.length < 1 ||
       storyIds.length > 100
     ) {
-      throw new BadRequestError("storyIds must contain 1–100 story IDs", "INVALID_STORY_ORDER");
+      throw new BadRequestError("storyIds must contain 1ï¿½100 story IDs", "INVALID_STORY_ORDER");
     }
 
     storyIds.forEach((id) => validateUuid(id, "story ID"));
@@ -229,5 +246,3 @@ module.exports = {
   reorderStories,
   deleteHighlight,
 };
-
-
