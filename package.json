@@ -1,6 +1,6 @@
 {
   "name": "lovydate-backend",
-  "version": "1.0.10",
+  "version": "1.0.12",
   "description": "LovyDate High-Performance Production Backend",
   "main": "src/server.js",
   "type": "commonjs",
