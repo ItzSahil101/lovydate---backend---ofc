@@ -67,7 +67,7 @@ async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cur
     candidateIds = await generateCandidatePool(
       userId,
       filterOverrides,
-      includePreviouslyActed
+      (includePreviouslyActed || Boolean(filterOverrides))
     );
   }
 
