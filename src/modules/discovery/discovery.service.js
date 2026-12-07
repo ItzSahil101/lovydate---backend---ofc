@@ -13,6 +13,8 @@ async function generateCandidatePool(userId, filterOverrides = null, includePrev
     return [];
   }
 
+  if (!filterOverrides) prefs.interestedIn = ['Everyone'];
+
   if (filterOverrides) {
     if (filterOverrides.gender) {
       prefs.interestedIn = filterOverrides.gender === 'Everyone' ? ['Everyone'] : [filterOverrides.gender];
