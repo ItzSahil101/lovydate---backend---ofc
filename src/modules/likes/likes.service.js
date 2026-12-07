@@ -61,8 +61,8 @@ async function likeUser(sourceUserId, targetUserId, options = {}) {
     }).catch(() => {});
 
     sendPushToUser(targetUserId, {
-      title: "It's a Match! ðŸŽ‰",
-      body: 'You have a new mutual match on LÃ¶vyDate! Tap to start chatting.',
+      title: "It's a Match!",
+      body: 'You have a new mutual match on LovyDate! Tap to start chatting.',
       data: {
         type: 'match',
         conversationId: result.match.conversationId,
@@ -134,4 +134,5 @@ module.exports = {
   unlikeUser,
   undoLatestDiscoveryAction,
 };
+
 
