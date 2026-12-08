@@ -1,4 +1,164 @@
-﻿{
+{
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "id": "little-known-feat-eddie-mix-2",
+      "title": "Little Known (feat. Eddie) Mix 2",
+      "artist": "Eddie Davis Keller",
+      "category": "Chill",
+      "tags": [
+        "chill",
+        "ambient"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/099359b2-2986-40d2-8532-9b465b27ce36.mp3",
+      "storageKey": "music/099359b2-2986-40d2-8532-9b465b27ce36.mp3",
+      "size": 5566295,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "the-leviathan",
+      "title": "The Leviathan",
+      "artist": "Eldritch Grim",
+      "category": "Cinematic",
+      "tags": [
+        "cinematic",
+        "dark",
+        "ambient"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/4d1eccce-4558-4d97-9e00-6df81e81657e.mp3",
+      "storageKey": "music/4d1eccce-4558-4d97-9e00-6df81e81657e.mp3",
+      "size": 4449434,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sourceUrl": "https://nullrights.com/track/lwlie1i9jy"
+    },
+    {
+      "id": "familiar-ache",
+      "title": "Familiar Ache",
+      "artist": "HoliznaCC0",
+      "category": "Ambient",
+      "tags": [
+        "ambient",
+        "emotional",
+        "calm"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/941b177c-9c46-4c67-be43-a932b9c4a366.mp3",
+      "storageKey": "music/941b177c-9c46-4c67-be43-a932b9c4a366.mp3",
+      "size": 7873165,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sourceUrl": "https://nullrights.com/track/gftm1og1j2"
+    },
+    {
+      "id": "i-almost-understood",
+      "title": "I Almost Understood",
+      "artist": "HoliznaCC0",
+      "category": "Ambient",
+      "tags": [
+        "ambient",
+        "emotional",
+        "calm"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/990fcea8-392c-42de-b717-29e2ae0c79f2.mp3",
+      "storageKey": "music/990fcea8-392c-42de-b717-29e2ae0c79f2.mp3",
+      "size": 10724210,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sourceUrl": "https://nullrights.com/track/ma1gnmsvh6"
+    },
+    {
+      "id": "sofija",
+      "title": "Sofija",
+      "artist": "Maorinsp",
+      "category": "Ambient",
+      "tags": [
+        "ambient",
+        "calm"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/092ca83f-cb0c-4d84-8a30-2fdcd4d08683.mp3",
+      "storageKey": "music/092ca83f-cb0c-4d84-8a30-2fdcd4d08683.mp3",
+      "size": 4642541,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "strange-voices",
+      "title": "Strange Voices",
+      "artist": "oglsdl",
+      "category": "Cinematic",
+      "tags": [
+        "cinematic",
+        "ambient",
+        "dark"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/2585828a-70c7-4c30-b12c-6139a3648fc4.mp3",
+      "storageKey": "music/2585828a-70c7-4c30-b12c-6139a3648fc4.mp3",
+      "size": 4261341,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "december-festival",
+      "title": "December Festival",
+      "artist": "Pro Sensory",
+      "category": "Electronic",
+      "tags": [
+        "electronic",
+        "upbeat"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/38b584a0-7cbd-4e9d-a0a2-5684a1f93e70.mp3",
+      "storageKey": "music/38b584a0-7cbd-4e9d-a0a2-5684a1f93e70.mp3",
+      "size": 2804187,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sourceUrl": "https://nullrights.com/track/1u9y93r3ek"
+    },
+    {
+      "id": "inflate-us-remix",
+      "title": "Inflate Us - Remix",
+      "artist": "Technodono",
+      "category": "Electronic",
+      "tags": [
+        "electronic",
+        "upbeat"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/1ba4a6d2-1af7-4077-8d96-b06581858a66.mp3",
+      "storageKey": "music/1ba4a6d2-1af7-4077-8d96-b06581858a66.mp3",
+      "size": 2405271,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "jetstream-joyride-loop",
+      "title": "jetstream joyride loop",
+      "artist": "Technodono",
+      "category": "Electronic",
+      "tags": [
+        "electronic",
+        "loop"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/ab0b47f2-cdd4-4ce0-acee-bda6e33a31ff.mp3",
+      "storageKey": "music/ab0b47f2-cdd4-4ce0-acee-bda6e33a31ff.mp3",
+      "size": 2566186,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "id": "jetstream-joyride",
+      "title": "jetstream joyride",
+      "artist": "Technodono",
+      "category": "Electronic",
+      "tags": [
+        "electronic",
+        "upbeat"
+      ],
+      "audioUrl": "https://server.lovydate.fun/api/v1/media/music/9578226a-3665-4163-91a2-5595091605a8.mp3",
+      "storageKey": "music/9578226a-3665-4163-91a2-5595091605a8.mp3",
+      "size": 3077768,
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sourceUrl": "https://nullrights.com/track/0pw696e813"
+    }
+  ]
 }
