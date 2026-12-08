@@ -72,6 +72,43 @@ async function getMediaFile(req, res, next) {
   }
 }
 
+async function getPublicMusicFile(req, res, next) {
+  try {
+    const { filename } = req.params;
+
+    if (!/^[a-f0-9-]{36}\.mp3$/i.test(filename || "")) {
+      return res.status(404).json({
+        error: { code: "NOT_FOUND", message: "Music not found" },
+      });
+    }
+
+    const range = req.headers.range || null;
+    const result = await getFileFromS3(`music/${filename}`, range);
+
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+
+    if (result.contentLength != null) {
+      res.setHeader("Content-Length", result.contentLength);
+    }
+
+    if (result.contentRange) {
+      res.setHeader("Content-Range", result.contentRange);
+    }
+
+    res.status(result.contentRange ? 206 : 200);
+    return result.stream.pipe(res);
+  } catch (err) {
+    if (err.$metadata?.httpStatusCode === 404 || (err.name === "NoSuchKey" || err.name === "NotFound")) {
+      return res.status(404).json({
+        error: { code: "NOT_FOUND", message: "Music not found" },
+      });
+    }
+    next(err);
+  }
+}
 async function uploadSingle(req, res, next) {
   try {
     if (!req.file) {
@@ -203,6 +240,7 @@ async function getPrivateMediaFile(req, res, next) {
 }
 
 module.exports = {
+  getPublicMusicFile,
   getMediaFile,
   getPrivateMediaFile,
   uploadSingle,

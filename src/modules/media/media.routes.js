@@ -78,6 +78,7 @@ const chatUpload = multer({
 });
 
 router.get("/file/:key", mediaController.getMediaFile);
+router.get("/music/:filename", mediaController.getPublicMusicFile);
 router.get("/:key", mediaController.getMediaFile);
 
 router.use(requireAuth);
