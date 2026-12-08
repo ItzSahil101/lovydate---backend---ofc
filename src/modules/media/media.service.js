@@ -567,6 +567,51 @@ async function uploadFileToS3(file, options = {}) {
 }
 
 
+
+async function uploadAudioFileToS3(file) {
+  if (!env.s3.configured) {
+    throw new AppError("Media storage is not configured.", 503, "MEDIA_STORAGE_UNAVAILABLE");
+  }
+
+  if (!Buffer.isBuffer(file?.buffer) || file.buffer.length === 0) {
+    throw new AppError("Invalid audio file.", 400, "INVALID_AUDIO");
+  }
+
+  if (file.buffer.length > 20 * 1024 * 1024) {
+    throw new AppError("Audio file exceeds 20 MB.", 400, "AUDIO_TOO_LARGE");
+  }
+
+  const isId3 = file.buffer.subarray(0, 3).toString() === "ID3";
+  const isMpegFrame =
+    file.buffer[0] === 0xff && (file.buffer[1] & 0xe0) === 0xe0;
+
+  if (!isId3 && !isMpegFrame) {
+    throw new AppError("Only valid MP3 files are supported.", 400, "INVALID_AUDIO");
+  }
+
+  const key = `music/${uuidv4()}.mp3`;
+
+  try {
+    await s3Client.send(new PutObjectCommand({
+      Bucket: env.s3.bucket,
+      Key: key,
+      Body: file.buffer,
+      ContentType: "audio/mpeg",
+      CacheControl: "public, max-age=31536000, immutable",
+    }));
+  } catch (error) {
+    console.error("[MusicUpload] S3 upload failed:", error.message);
+    throw new AppError("Audio storage is temporarily unavailable.", 503, "MEDIA_STORAGE_UNAVAILABLE");
+  }
+
+  return {
+    key,
+    url: getPublicUrl(key),
+    size: file.buffer.length,
+    mimetype: "audio/mpeg",
+  };
+}
+
 function getAccountMediaKey(url) {
   if (typeof url !== 'string' || !url.trim()) return null;
 
@@ -657,6 +702,7 @@ module.exports = {
   getProgressiveImageUrls,
   deleteAccountMedia,
   uploadFileToS3,
+  uploadAudioFileToS3,
   deleteStoryMedia,
   getFileFromS3,
   getPublicUrl,

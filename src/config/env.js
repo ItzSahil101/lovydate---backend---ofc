@@ -44,4 +44,13 @@ module.exports = {
     url: process.env.MODERATION_URL || '',
     apiKey: process.env.MODERATION_API_KEY || '',
   },
+  music: {
+    provider: process.env.MUSIC_PROVIDER || 'none',
+    feedFm: {
+      baseUrl: 'https://api.clips.feed.fm',
+      token: process.env.FEEDFM_TOKEN || '',
+      secret: process.env.FEEDFM_SECRET || '',
+      enabled: process.env.FEEDFM_ENABLED === 'true' && Boolean(process.env.FEEDFM_TOKEN && process.env.FEEDFM_SECRET),
+    },
+  },
 };
