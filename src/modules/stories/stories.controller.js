@@ -138,6 +138,90 @@ async function uploadStory(req, res, next) {
       );
     }
 
+    const parseOptionalInteger = (value, field) => {
+      if (value === undefined || value === null || value === "") return null;
+
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed)) {
+        throw new BadRequestError(`Invalid ${field}`, "INVALID_MUSIC_SETTINGS");
+      }
+      return parsed;
+    };
+
+    const musicTrackId = typeof req.body.musicTrackId === "string"
+      ? req.body.musicTrackId.trim()
+      : "";
+
+    if (musicTrackId.length > 160) {
+      throw new BadRequestError("Invalid music track ID", "INVALID_MUSIC_SETTINGS");
+    }
+
+    const musicStartMs = parseOptionalInteger(req.body.musicStartMs, "music start");
+    const musicDurationMs = parseOptionalInteger(req.body.musicDurationMs, "music duration");
+    const musicVolume = parseOptionalInteger(req.body.musicVolume, "music volume");
+
+    if (musicTrackId) {
+      if (
+        musicStartMs === null ||
+        musicDurationMs === null ||
+        musicVolume === null ||
+        musicStartMs < 0 ||
+        musicDurationMs < 1 ||
+        musicDurationMs > 40000 ||
+        musicVolume < 0 ||
+        musicVolume > 100
+      ) {
+        throw new BadRequestError("Invalid music settings", "INVALID_MUSIC_SETTINGS");
+      }
+
+      if (
+        kind === "video" &&
+        musicDurationMs > Math.ceil(durationSeconds * 1000)
+      ) {
+        throw new BadRequestError(
+          "Music cannot exceed the video duration",
+          "INVALID_MUSIC_DURATION",
+        );
+      }
+    } else if (
+      musicStartMs !== null ||
+      musicDurationMs !== null ||
+      musicVolume !== null
+    ) {
+      throw new BadRequestError(
+        "Music track is required",
+        "INVALID_MUSIC_SETTINGS",
+      );
+    }
+
+    let originalAudioEnabled = true;
+    if (req.body.originalAudioEnabled !== undefined) {
+      if (req.body.originalAudioEnabled === "true") {
+        originalAudioEnabled = true;
+      } else if (req.body.originalAudioEnabled === "false") {
+        originalAudioEnabled = false;
+      } else {
+        throw new BadRequestError(
+          "Invalid original audio setting",
+          "INVALID_MUSIC_SETTINGS",
+        );
+      }
+    }
+
+    const originalAudioVolume = req.body.originalAudioVolume === undefined
+      ? 100
+      : parseOptionalInteger(req.body.originalAudioVolume, "original audio volume");
+
+    if (
+      originalAudioVolume === null ||
+      originalAudioVolume < 0 ||
+      originalAudioVolume > 100
+    ) {
+      throw new BadRequestError(
+        "Invalid original audio volume",
+        "INVALID_MUSIC_SETTINGS",
+      );
+    }
     const uploaded = await uploadFileToS3(file, { story: true });
 
     let story;
@@ -153,6 +237,12 @@ async function uploadStory(req, res, next) {
           durationSeconds,
           caption,
           visibility,
+          musicTrackId: musicTrackId || null,
+          musicStartMs,
+          musicDurationMs,
+          musicVolume,
+          originalAudioEnabled,
+          originalAudioVolume,
         },
         allowedViewerIds,
       );

@@ -96,15 +96,24 @@ async function createStory(userId, data, allowedViewerIds = []) {
       `INSERT INTO stories (
          user_id, media_key, media_type, mime_type,
          media_size_bytes, duration_seconds, caption,
-         visibility, moderation_status
+         visibility, moderation_status,
+         music_track_id, music_start_ms, music_duration_ms,
+         music_volume, original_audio_enabled, original_audio_volume
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved',
+               $9, $10, $11, $12, $13, $14)
        RETURNING
          id, user_id AS "userId", media_key AS "mediaKey",
          media_type AS "mediaType", mime_type AS "mimeType",
          media_size_bytes AS "mediaSizeBytes",
          duration_seconds AS "durationSeconds",
          caption, visibility, moderation_status AS "moderationStatus",
+         music_track_id AS "musicTrackId",
+         music_start_ms AS "musicStartMs",
+         music_duration_ms AS "musicDurationMs",
+         music_volume AS "musicVolume",
+         original_audio_enabled AS "originalAudioEnabled",
+         original_audio_volume AS "originalAudioVolume",
          created_at AS "createdAt", expires_at AS "expiresAt"`,
       [
         userId,
@@ -115,6 +124,12 @@ async function createStory(userId, data, allowedViewerIds = []) {
         data.durationSeconds,
         data.caption || null,
         data.visibility,
+        data.musicTrackId || null,
+        data.musicStartMs ?? null,
+        data.musicDurationMs ?? null,
+        data.musicVolume ?? null,
+        data.originalAudioEnabled ?? true,
+        data.originalAudioVolume ?? 100,
       ]
     );
 
@@ -147,6 +162,12 @@ async function getStoryForViewer(storyId, viewerId) {
        s.caption,
        s.visibility,
        s.moderation_status AS "moderationStatus",
+       s.music_track_id AS "musicTrackId",
+       s.music_start_ms AS "musicStartMs",
+       s.music_duration_ms AS "musicDurationMs",
+       s.music_volume AS "musicVolume",
+       s.original_audio_enabled AS "originalAudioEnabled",
+       s.original_audio_volume AS "originalAudioVolume",
        s.created_at AS "createdAt",
        s.expires_at AS "expiresAt",
        (SELECT COUNT(*)::int FROM story_reactions sr WHERE sr.story_id = s.id) AS "reactionCount",
@@ -174,6 +195,12 @@ async function getStoryByMediaKeyForViewer(mediaKey, viewerId) {
        s.caption,
        s.visibility,
        s.moderation_status AS "moderationStatus",
+       s.music_track_id AS "musicTrackId",
+       s.music_start_ms AS "musicStartMs",
+       s.music_duration_ms AS "musicDurationMs",
+       s.music_volume AS "musicVolume",
+       s.original_audio_enabled AS "originalAudioEnabled",
+       s.original_audio_volume AS "originalAudioVolume",
        s.created_at AS "createdAt",
        s.expires_at AS "expiresAt"
      FROM stories s
@@ -194,6 +221,12 @@ async function getStoriesForViewer(viewerId, limit = 50) {
        s.media_type AS "mediaType",
        s.caption,
        s.visibility,
+       s.music_track_id AS "musicTrackId",
+       s.music_start_ms AS "musicStartMs",
+       s.music_duration_ms AS "musicDurationMs",
+       s.music_volume AS "musicVolume",
+       s.original_audio_enabled AS "originalAudioEnabled",
+       s.original_audio_volume AS "originalAudioVolume",
        s.created_at AS "createdAt",
        s.expires_at AS "expiresAt",
        p.display_name AS "displayName",
