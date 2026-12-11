@@ -23,7 +23,21 @@ stub('../src/infrastructure/websocket/socketServer', { emitToConversation: () =>
 stub('../src/infrastructure/firebase/fcm', { sendPushToUser: async () => {} });
 stub('../src/modules/media/media.service', { isManagedMediaUrl: () => true });
 stub('../src/middleware/restrictions', { assertNoRestriction: async () => {} });
-stub('../src/infrastructure/redis/client', { del: async () => {}, rpush: async () => {}, expire: async () => {} });
+const redisLists = new Map();
+stub('../src/infrastructure/redis/client', {
+  del: async (key) => redisLists.delete(key),
+  rpush: async (key, ...values) => {
+    const list = redisLists.get(key) || [];
+    list.push(...values.map(String));
+    redisLists.set(key, list);
+    return list.length;
+  },
+  expire: async () => 1,
+  lrange: async (key, start, end) => {
+    const list = redisLists.get(key) || [];
+    return list.slice(start, end === -1 ? undefined : end + 1);
+  },
+});
 stub('../src/infrastructure/queue/queueManager', { addJob: async () => {} });
 
 const chat = require('../src/modules/chat/chat.service');

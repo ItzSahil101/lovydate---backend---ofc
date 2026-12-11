@@ -55,7 +55,7 @@ async function findCandidateUserIds(userId, prefs, limit = 100, includePreviousl
   }
 
   let geoClause = '';
-  if (prefs.latitude != null && prefs.longitude != null && prefs.maxDistanceMeters && !prefs.allowOutsidePreferences) {
+  if (prefs.latitude != null && prefs.longitude != null && prefs.maxDistanceMeters && prefs.applyDistanceFilter === true) {
     const maxDistKm = prefs.maxDistanceMeters / 1000.0;
     geoClause = `AND ul.latitude IS NOT NULL
                  AND (
@@ -83,28 +83,7 @@ async function findCandidateUserIds(userId, prefs, limit = 100, includePreviousl
         WHERE ps.source_user_id = $1 AND ps.target_user_id = p.user_id
       )`;
 
-  let orderClause = 'ORDER BY p.last_active_at DESC';
-  if (prefs.latitude != null && prefs.longitude != null) {
-    const latIdx1 = idx++;
-    const lonIdx = idx++;
-    const latIdx2 = idx++;
-    values.push(prefs.latitude, prefs.longitude, prefs.latitude);
-    orderClause = `ORDER BY
-      CASE
-        WHEN ul.latitude IS NOT NULL AND ul.longitude IS NOT NULL
-        THEN (
-          6371 * ACOS(
-            LEAST(1.0, GREATEST(-1.0,
-              COS(RADIANS($${latIdx1})) * COS(RADIANS(ul.latitude)) *
-              COS(RADIANS(ul.longitude) - RADIANS($${lonIdx})) +
-              SIN(RADIANS($${latIdx2})) * SIN(RADIANS(ul.latitude))
-            ))
-          )
-        )
-        ELSE 999999
-      END ASC,
-      p.last_active_at DESC`;
-  }
+  const orderClause = 'ORDER BY RANDOM()';
 
   values.push(limit);
   const limitIdx = idx++;

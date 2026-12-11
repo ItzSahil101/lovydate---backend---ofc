@@ -21,10 +21,20 @@ async function generateCandidatePool(userId, filterOverrides = null, includePrev
     }
     if (filterOverrides.minAge) prefs.minAge = parseInt(filterOverrides.minAge, 10);
     if (filterOverrides.maxAge) prefs.maxAge = parseInt(filterOverrides.maxAge, 10);
-    if (filterOverrides.maxDistanceKm) prefs.maxDistanceMeters = parseInt(filterOverrides.maxDistanceKm, 10) * 1000;
+
     if (filterOverrides.relationshipGoal) prefs.relationshipGoal = filterOverrides.relationshipGoal;
     if (filterOverrides.verifiedOnly !== undefined) prefs.verifiedOnly = filterOverrides.verifiedOnly;
     prefs.allowOutsidePreferences = false;
+  }
+
+  const selectedDistanceKm = Number(filterOverrides?.maxDistanceKm);
+  prefs.applyDistanceFilter = Boolean(
+    filterOverrides &&
+    Number.isFinite(selectedDistanceKm) &&
+    selectedDistanceKm > 0
+  );
+  if (prefs.applyDistanceFilter) {
+    prefs.maxDistanceMeters = selectedDistanceKm * 1000;
   }
 
   const candidateIds = await discoveryRepo.findCandidateUserIds(
@@ -113,14 +123,6 @@ async function getDiscoveryFeed(userId, limit = DISCOVERY.DEFAULT_PAGE_SIZE, cur
     profile.compatibility = compatibilityScores[profile.id] || { isAvailable: false, reason: 'QUESTIONNAIRE_INCOMPLETE' };
   });
 
-  orderedProfiles.sort((a, b) => {
-    if (a.distanceKm != null && b.distanceKm != null) {
-      return a.distanceKm - b.distanceKm;
-    }
-    if (a.distanceKm != null) return -1;
-    if (b.distanceKm != null) return 1;
-    return 0;
-  });
 
   const nextOffset = offset + pagedIds.length;
   const hasMore = offset + pagedIds.length < candidateIds.length;

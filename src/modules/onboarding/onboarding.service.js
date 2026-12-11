@@ -55,7 +55,7 @@ async function reverseGeocodeCoords(latitude, longitude) {
           addr.suburb ||
           addr.state_district ||
           addr.state;
-        const countryCode = (addr.country_code || "US").toUpperCase();
+        const countryCode = (addr.country_code || "").toUpperCase() || null;
         return { city: city ? String(city).trim() : null, countryCode };
       }
     }
