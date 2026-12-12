@@ -170,7 +170,7 @@ async function completeOnboarding(userId, data) {
     await client.query("DELETE FROM user_interests WHERE user_id = $1", [
       userId,
     ]);
-    for (const interestName of data.interests) {
+    for (const interestName of (data.interests || [])) {
       await client.query(
         `INSERT INTO user_interests (user_id, interest_id)
          SELECT $1, id FROM interests WHERE name = $2

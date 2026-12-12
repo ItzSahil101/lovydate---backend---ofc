@@ -129,16 +129,6 @@ async function complete(userId) {
       "INCOMPLETE_PHOTOS",
     );
   }
-  if (
-    !draft.interests ||
-    draft.interests.length < 3 ||
-    draft.interests.length > 8
-  ) {
-    throw new BadRequestError(
-      "3 to 8 interests are required",
-      "INCOMPLETE_INTERESTS",
-    );
-  }
 
   if (!draft.discovery) {
     draft.discovery = {
