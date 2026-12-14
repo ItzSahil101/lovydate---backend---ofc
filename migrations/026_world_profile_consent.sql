@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS world_profile_requests (
+CREATE TABLE IF NOT EXISTS world_profile_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     requester_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     target_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
