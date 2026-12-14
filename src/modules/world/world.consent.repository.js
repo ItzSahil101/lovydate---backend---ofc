@@ -1,0 +1,118 @@
+const { query } = require('../../infrastructure/database/pool');
+
+async function createRequest(requesterId, targetId) {
+  return query(
+    `INSERT INTO world_profile_requests (requester_user_id, target_user_id)
+     VALUES ($1, $2)
+     ON CONFLICT (requester_user_id, target_user_id)
+     DO UPDATE SET status = 'pending', requested_at = NOW(), responded_at = NULL
+     WHERE world_profile_requests.status = 'rejected'
+     RETURNING id, status`,
+    [requesterId, targetId]
+  );
+}
+
+async function getRequest(requesterId, targetId) {
+  const result = await query(
+    `SELECT id, status FROM world_profile_requests
+     WHERE requester_user_id = $1 AND target_user_id = $2`,
+    [requesterId, targetId]
+  );
+  return result.rows[0] || null;
+}
+
+async function getIncomingRequests(userId) {
+  const result = await query(
+    `SELECT r.id AS "requestId",
+            wm.anonymous_id AS "anonymousId",
+            r.requested_at AS "requestedAt"
+     FROM world_profile_requests r
+     JOIN world_members wm ON wm.user_id = r.requester_user_id
+     WHERE r.target_user_id = $1 AND r.status = 'pending'
+     ORDER BY r.requested_at DESC`,
+    [userId]
+  );
+  return result.rows;
+}
+
+async function getPendingRequest(userId, requestId) {
+  const result = await query(
+    `SELECT requester_user_id AS "requesterId"
+     FROM world_profile_requests
+     WHERE id = $1 AND target_user_id = $2 AND status = 'pending'`,
+    [requestId, userId]
+  );
+  return result.rows[0] || null;
+}
+async function respondToRequest(userId, requestId, status) {
+  const result = await query(
+    `UPDATE world_profile_requests AS wr
+     SET status = $3, responded_at = NOW()
+     WHERE wr.id = $1
+       AND wr.target_user_id = $2
+       AND wr.status = 'pending'
+       AND (
+         $3 <> 'accepted'
+         OR (
+           EXISTS (
+             SELECT 1 FROM users u
+             JOIN profiles p ON p.user_id = u.id
+             WHERE u.id = wr.target_user_id
+               AND u.status = 'active'
+               AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18
+           )
+           AND EXISTS (
+             SELECT 1 FROM users u
+             JOIN profiles p ON p.user_id = u.id
+             WHERE u.id = wr.requester_user_id
+               AND u.status = 'active'
+               AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+             WHERE (b.blocker_user_id = wr.requester_user_id
+                    AND b.blocked_user_id = wr.target_user_id)
+                OR (b.blocker_user_id = wr.target_user_id
+                    AND b.blocked_user_id = wr.requester_user_id)
+           )
+         )
+       )
+     RETURNING id, status`,
+    [requestId, userId, status]
+  );
+  return result.rows[0] || null;
+}
+
+async function hasConsent(firstId, secondId) {
+  const result = await query(
+    `SELECT EXISTS (
+       SELECT 1 FROM world_profile_requests
+       WHERE status = 'accepted'
+         AND (
+           (requester_user_id = $1 AND target_user_id = $2)
+           OR (requester_user_id = $2 AND target_user_id = $1)
+         )
+     ) AS allowed`,
+    [firstId, secondId]
+  );
+  return result.rows[0].allowed;
+}
+
+async function getUserByAnonymousId(anonymousId) {
+  const result = await query(
+    `SELECT user_id AS "userId"
+     FROM world_members WHERE anonymous_id = $1`,
+    [anonymousId]
+  );
+  return result.rows[0] || null;
+}
+
+module.exports = {
+  createRequest,
+  getRequest,
+  getIncomingRequests,
+  getPendingRequest,
+  respondToRequest,
+  hasConsent,
+  getUserByAnonymousId,
+};

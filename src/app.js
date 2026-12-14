@@ -24,6 +24,7 @@ const feedRoutes = require('./modules/feed/feed.routes');
 const storiesRoutes = require('./modules/stories/stories.routes');
 const musicRoutes = require('./modules/music/music.routes');
 const notificationsRoutes = require('./modules/notifications/notifications.routes');
+const worldRoutes = require('./modules/world/world.routes');
 
 const app = express();
 
@@ -90,6 +91,7 @@ app.use('/api/v1/feed', feedRoutes);
 app.use('/api/v1/stories', storiesRoutes);
 app.use('/api/v1/music', musicRoutes);
 app.use('/api/v1/notifications', notificationsRoutes);
+app.use('/api/v1/world', worldRoutes);
 const supportRoutes = require('./modules/support/support.routes');
 app.use('/api/v1/support', supportRoutes);
 const announcementsRoutes = require('./modules/announcements/announcements.routes');
@@ -113,4 +115,3 @@ app.use((req, res) => {
 app.use(errorHandler);
 
 module.exports = app;
-

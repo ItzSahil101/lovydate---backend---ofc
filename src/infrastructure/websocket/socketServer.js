@@ -7,6 +7,7 @@ const { query } = require('../database/pool');
 const { CACHE_KEYS, CACHE_TTL } = require('../../config/constants');
 const { authenticateAccessToken } = require('../../middleware/auth');
 const { UnauthorizedError } = require('../../shared/errors');
+const worldService = require('../../modules/world/world.service');
 
 let ioInstance = null;
 let pubClient = null;
@@ -76,6 +77,7 @@ async function initSocketServer(httpServer) {
       } else {
         const user = await authenticateAccessToken(token);
         socket.userId = user.userId;
+        socket.data.userId = user.userId;
       }
       return next();
     } catch (err) {
@@ -109,6 +111,81 @@ async function initSocketServer(httpServer) {
       await redis.set(CACHE_KEYS.PRESENCE(userId), 'online', 'EX', CACHE_TTL.PRESENCE_SECONDS);
     } catch {}
 
+    // Isolated World chat: never joins or changes private conversation rooms.
+    socket.on('join:world', async () => {
+      try {
+        const member = await worldService.joinWorld(userId);
+        const room = `world:global`;
+        await socket.join(room);
+        socket.emit('world:joined', member);
+      } catch {
+        socket.emit('world:error', { message: 'Unable to join World.' });
+      }
+    });
+
+    socket.on('send:world-message', async (payload) => {
+      try {
+        const member = await worldService.joinWorld(userId);
+        const room = `world:global`;
+
+        if (!socket.rooms.has(room)) {
+          socket.emit('world:error', { message: 'Join World before sending.' });
+          return;
+        }
+
+        const rateKey = `world:socket-send:${userId}`;
+        if (!socket.connected) return;
+        const count = await redis.incr(rateKey);
+        if (count === 1) await redis.expire(rateKey, 60);
+
+        if (count > 10) {
+          socket.emit('world:error', { message: 'Message rate limit reached.' });
+          return;
+        }
+
+        const message = await worldService.sendMessage(userId, payload?.content);
+
+        const blocked = await query(
+          `SELECT blocked_user_id AS id FROM blocks WHERE blocker_user_id = $1
+           UNION
+           SELECT blocker_user_id AS id FROM blocks WHERE blocked_user_id = $1`,
+          [userId]
+        );
+        const blockedIds = new Set(blocked.rows.map((row) => row.id));
+
+        const recipients = await io.in(room).fetchSockets();
+        const recipientIds = [...new Set(
+          recipients.map((recipient) => recipient.data?.userId).filter(Boolean)
+        )];
+
+        const eligibleResult = recipientIds.length
+          ? await query(
+              `SELECT u.id
+               FROM users u
+               JOIN profiles p ON p.user_id = u.id
+               WHERE u.id = ANY($1::uuid[])
+                 AND u.status = 'active'
+                 AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18`,
+              [recipientIds]
+            )
+          : { rows: [] };
+
+        const eligibleIds = new Set(eligibleResult.rows.map((row) => row.id));
+
+        for (const recipient of recipients) {
+          const recipientId = recipient.data?.userId;
+          if (!eligibleIds.has(recipientId)) {
+            await recipient.leave(room);
+            continue;
+          }
+          if (!blockedIds.has(recipientId)) {
+            recipient.emit('world:new-message', message);
+          }
+        }
+      } catch {
+        socket.emit('world:error', { message: 'Unable to send World message.' });
+      }
+    });
     socket.on('join:conversation', async (conversationId) => {
       if (typeof conversationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(conversationId)) return;
       try {
