@@ -25,6 +25,7 @@ async function getIncomingRequests(userId) {
   const result = await query(
     `SELECT r.id AS "requestId",
             wm.anonymous_id AS "anonymousId",
+            wm.public_id AS "publicId",
             r.requested_at AS "requestedAt"
      FROM world_profile_requests r
      JOIN world_members wm ON wm.user_id = r.requester_user_id

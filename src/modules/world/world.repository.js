@@ -19,19 +19,27 @@ async function getUserEligibility(userId) {
 }
 
 async function ensureMember(userId) {
-  const anonymousId = `World-${crypto.randomBytes(5).toString('hex')}`;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const publicId = crypto.randomBytes(3).toString('hex').slice(0, 5);
+    const anonymousId = `World-${crypto.randomBytes(5).toString('hex')}`;
 
-  const result = await query(
-    `INSERT INTO world_members (user_id, anonymous_id)
-     VALUES ($1, $2)
-     ON CONFLICT (user_id)
-     DO UPDATE SET age_group = 'adult'
-     RETURNING anonymous_id AS "anonymousId",
-               age_group AS "ageGroup"`,
-    [userId, anonymousId]
-  );
+    try {
+      const result = await query(
+        `INSERT INTO world_members (user_id, anonymous_id, public_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id)
+         DO UPDATE SET age_group = 'adult'
+         RETURNING anonymous_id AS "anonymousId",
+                   public_id AS "publicId",
+                   age_group AS "ageGroup"`,
+        [userId, anonymousId, publicId]
+      );
 
-  return result.rows[0];
+      return result.rows[0];
+    } catch (error) {
+      if (error.code !== '23505' || attempt === 19) throw error;
+    }
+  }
 }
 
 async function getMember(userId) {
@@ -50,9 +58,11 @@ async function getRecentMessages(userId) {
   const result = await query(
     `SELECT
        m.id,
+       m.user_id AS "userId",
        m.content,
        m.created_at AS "createdAt",
        wm.anonymous_id AS "anonymousId",
+       wm.public_id AS "publicId",
        CASE
          WHEN LOWER(TRIM(p.gender)) IN ('male', 'man', 'men') THEN 'Male'
          WHEN LOWER(TRIM(p.gender)) IN ('female', 'woman', 'women') THEN 'Woman'
@@ -91,7 +101,7 @@ async function createMessage(userId, content) {
   const result = await query(
     `INSERT INTO world_messages (user_id, content)
      VALUES ($1, $2)
-     RETURNING id, content, created_at AS "createdAt"`,
+     RETURNING id, user_id AS "userId", content, created_at AS "createdAt"`,
     [userId, content]
   );
 
@@ -105,3 +115,5 @@ module.exports = {
   getRecentMessages,
   createMessage,
 };
+
+

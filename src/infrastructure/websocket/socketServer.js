@@ -44,6 +44,16 @@ function isUserOnline(userId) {
   return activeUserSockets.has(userId);
 }
 
+async function broadcastWorldOnlineCount(io) {
+  const sockets = await io.in('world:global').fetchSockets();
+  const userIds = new Set(
+    sockets.map((item) => item.data?.userId).filter(Boolean)
+  );
+  io.to('world:global').emit('world:online-count', {
+    count: userIds.size,
+  });
+}
+
 async function initSocketServer(httpServer) {
   const io = new Server(httpServer, {
     cors: {
@@ -118,6 +128,7 @@ async function initSocketServer(httpServer) {
         const room = `world:global`;
         await socket.join(room);
         socket.emit('world:joined', member);
+        await broadcastWorldOnlineCount(io);
       } catch {
         socket.emit('world:error', { message: 'Unable to join World.' });
       }
@@ -179,7 +190,12 @@ async function initSocketServer(httpServer) {
             continue;
           }
           if (!blockedIds.has(recipientId)) {
-            recipient.emit('world:new-message', message);
+            const recipientMessage = await worldService.prepareMessageForRecipient(
+              message,
+              userId,
+              recipientId
+            );
+            recipient.emit('world:new-message', recipientMessage);
           }
         }
       } catch {
@@ -235,6 +251,12 @@ async function initSocketServer(httpServer) {
       try {
         if (!activeUserSockets.has(userId)) await redis.del(CACHE_KEYS.PRESENCE(userId));
       } catch {}
+
+      try {
+        await broadcastWorldOnlineCount(io);
+      } catch (error) {
+        console.error('World online count update failed:', error.message);
+      }
     });
   });
 
@@ -292,3 +314,4 @@ module.exports = {
   emitToSupportCase,
   isUserOnline,
 };
+

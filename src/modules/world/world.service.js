@@ -1,17 +1,14 @@
 const worldRepo = require('./world.repository');
+const consentRepo = require('./world.consent.repository');
 const profileRepo = require('../profiles/profile.repository');
-const {
-  BadRequestError,
-  ForbiddenError,
-} = require('../../shared/errors');
+const profileService = require('../profiles/profile.service');
+const { BadRequestError, ForbiddenError } = require('../../shared/errors');
 
 function normalizeWorldGender(value) {
   const gender = String(value || '').trim().toLowerCase().replace(/-/g, '_');
-
   if (['male', 'man', 'men'].includes(gender)) return 'Male';
   if (['female', 'woman', 'women'].includes(gender)) return 'Woman';
   if (['non_binary', 'nonbinary'].includes(gender)) return 'Non-binary';
-
   return null;
 }
 
@@ -23,7 +20,6 @@ async function getWorldMember(userId) {
   }
 
   const age = Number(eligibility.age);
-
   if (!Number.isInteger(age) || age < 18) {
     throw new ForbiddenError('World is available to users aged 18 and above.');
   }
@@ -33,9 +29,7 @@ async function getWorldMember(userId) {
   return {
     ...member,
     hints: {
-      ageRange: age < 25 ? '18-24'
-        : age < 35 ? '25-34'
-        : age < 45 ? '35-44' : '45+',
+      ageRange: age < 25 ? '18-24' : age < 35 ? '25-34' : age < 45 ? '35-44' : '45+',
       gender: normalizeWorldGender(eligibility.gender),
       countryCode: eligibility.countryCode || null,
     },
@@ -46,19 +40,54 @@ async function joinWorld(userId) {
   const member = await getWorldMember(userId);
   return {
     anonymousId: member.anonymousId,
+    publicId: member.publicId,
     ageGroup: member.ageGroup,
     hints: member.hints,
   };
+}
+
+async function prepareMessageForRecipient(message, senderId, recipientId) {
+  const result = {
+    id: message.id,
+    content: message.content,
+    createdAt: message.createdAt,
+    anonymousId: message.anonymousId,
+    publicId: message.publicId,
+    ageRange: message.ageRange || message.hints?.ageRange || '',
+    gender: message.gender ?? message.hints?.gender ?? null,
+    countryCode: message.countryCode ?? message.hints?.countryCode ?? null,
+    isConsented: false,
+    profile: null,
+  };
+
+  if (senderId === recipientId) return result;
+
+  const allowed = await consentRepo.hasConsent(senderId, recipientId);
+  if (!allowed || await profileRepo.areUsersBlocked(senderId, recipientId)) {
+    return result;
+  }
+
+  const profile = await profileService.getPublicProfile(senderId, recipientId);
+
+  result.isConsented = true;
+  result.profile = {
+    id: profile.id,
+    displayName: profile.displayName,
+    photos: profile.photos || [],
+  };
+
+  return result;
 }
 
 async function getMessages(userId) {
   await getWorldMember(userId);
   const messages = await worldRepo.getRecentMessages(userId);
 
-  return {
-    messages,
-    limit: 150,
-  };
+  const prepared = await Promise.all(messages.map((message) =>
+    prepareMessageForRecipient(message, message.userId, userId)
+  ));
+
+  return { messages: prepared, limit: 150 };
 }
 
 async function sendMessage(userId, rawContent) {
@@ -67,7 +96,6 @@ async function sendMessage(userId, rawContent) {
   }
 
   const content = rawContent.trim();
-
   if (!content || content.length > 500) {
     throw new BadRequestError(
       'Message must contain between 1 and 500 characters.',
@@ -76,12 +104,13 @@ async function sendMessage(userId, rawContent) {
   }
 
   const member = await getWorldMember(userId);
-
   const message = await worldRepo.createMessage(userId, content);
 
   return {
     ...message,
+    userId,
     anonymousId: member.anonymousId,
+    publicId: member.publicId,
     ageGroup: member.ageGroup,
     hints: member.hints,
   };
@@ -96,5 +125,7 @@ module.exports = {
   joinWorld,
   getMessages,
   sendMessage,
+  prepareMessageForRecipient,
   canInteract,
 };
+

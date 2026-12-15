@@ -3,6 +3,7 @@ const worldRepo = require('./world.repository');
 const worldService = require('./world.service');
 const profileService = require('../profiles/profile.service');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/errors');
+const { emitToUser } = require('../../infrastructure/websocket/socketServer');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const worldIdPattern = /^World-[a-f0-9]{10}$/i;
@@ -42,6 +43,9 @@ async function requestProfile(userId, anonymousId) {
 
   const result = await repo.createRequest(userId, target.userId);
   if (result.rows[0]) {
+    emitToUser(target.userId, 'world:profile-request-received', {
+      requestId: result.rows[0].id,
+    });
     return { requestId: result.rows[0].id, status: result.rows[0].status };
   }
 
@@ -82,6 +86,14 @@ async function respondToRequest(userId, requestId, action) {
   );
 
   if (!result) throw new NotFoundError('Pending request not found.');
+
+  if (action === 'accept') {
+    emitToUser(pending.requesterId, 'world:profile-request-accepted', {
+      requestId: result.id,
+      status: result.status,
+    });
+  }
+
   return result;
 }
 
@@ -113,3 +125,4 @@ module.exports = {
   respondToRequest,
   getConsentedProfile,
 };
+
