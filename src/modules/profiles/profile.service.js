@@ -10,19 +10,28 @@ async function getPublicProfile(userId, viewerUserId) {
   if (!isUuid(userId)) {
     throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
   }
+
   if (viewerUserId && viewerUserId !== userId) {
     const isBlocked = await profileRepo.areUsersBlocked(viewerUserId, userId);
-    if (isBlocked) throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
-  }
-  const cacheKey = CACHE_KEYS.PROFILE(userId);
-  try {
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      return JSON.parse(cached);
+    if (isBlocked) {
+      throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
     }
-  } catch {}
+  }
 
-  const profile = await profileRepo.getProfileByUserId(userId, viewerUserId || null);
+  const cacheKey = viewerUserId ? null : CACHE_KEYS.PROFILE(userId);
+
+  if (cacheKey) {
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) return JSON.parse(cached);
+    } catch {}
+  }
+
+  const profile = await profileRepo.getProfileByUserId(
+    userId,
+    viewerUserId || null
+  );
+
   if (!profile) {
     throw new NotFoundError('Profile not found', 'PROFILE_NOT_FOUND');
   }
@@ -39,14 +48,16 @@ async function getPublicProfile(userId, viewerUserId) {
     interests: profile.interests || [],
   };
 
-  try {
-    await redis.set(
-      cacheKey,
-      JSON.stringify(publicData),
-      'EX',
-      CACHE_TTL.PROFILE_SECONDS
-    );
-  } catch {}
+  if (cacheKey) {
+    try {
+      await redis.set(
+        cacheKey,
+        JSON.stringify(publicData),
+        'EX',
+        CACHE_TTL.PROFILE_SECONDS
+      );
+    } catch {}
+  }
 
   return publicData;
 }

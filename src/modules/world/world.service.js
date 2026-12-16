@@ -49,11 +49,13 @@ async function joinWorld(userId) {
 async function prepareMessageForRecipient(message, senderId, recipientId) {
   const result = {
     id: message.id,
+    senderId,
     content: message.content,
     createdAt: message.createdAt,
     anonymousId: message.anonymousId,
     publicId: message.publicId,
-    ageRange: message.ageRange || message.hints?.ageRange || '',
+    ageRange: message.ageRange ?? message.hints?.ageRange ?? '',
+    isMine: senderId === recipientId,
     gender: message.gender ?? message.hints?.gender ?? null,
     countryCode: message.countryCode ?? message.hints?.countryCode ?? null,
     isConsented: false,

@@ -21,6 +21,7 @@ const b = "00000000-0000-4000-8000-000000000002";
 before(async () => {
   await db.exec(read("001_initial_schema.sql").replace(/CREATE EXTENSION[^;]+;/g, ""));
   await db.exec(read("025_world_chat.sql"));
+  await db.exec(read("026_world_public_ids.sql"));
   for (const statement of read("026_world_profile_consent.sql").split(";").map(s => s.trim()).filter(Boolean)) { await db.exec(statement + ";"); }
 
   for (const [id, name] of [[a, "Alice"], [b, "Bob"]]) {
@@ -30,8 +31,8 @@ before(async () => {
       [id, name]
     );
     await query(
-      "INSERT INTO world_members (user_id,anonymous_id) VALUES ($1,$2)",
-      [id, `World-${id.slice(-10)}`]
+      "INSERT INTO world_members (user_id,anonymous_id,public_id) VALUES ($1,$2,$3)",
+      [id, `World-${id.slice(-10)}`, id.slice(-5)]
     );
   }
 });
