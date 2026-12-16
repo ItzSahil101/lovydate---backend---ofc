@@ -53,16 +53,16 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
     content: message.content,
     createdAt: message.createdAt,
     anonymousId: message.anonymousId,
-    publicId: message.publicId,
+    publicId: await worldRepo.getOrCreateViewerAlias(recipientId, senderId),
     ageRange: message.ageRange ?? message.hints?.ageRange ?? '',
-    isMine: senderId === recipientId,
+    isMine: String(senderId) === String(recipientId),
     gender: message.gender ?? message.hints?.gender ?? null,
     countryCode: message.countryCode ?? message.hints?.countryCode ?? null,
     isConsented: false,
     profile: null,
   };
 
-  if (senderId === recipientId) return result;
+  if (String(senderId) === String(recipientId)) return result;
 
   const allowed = await consentRepo.hasConsent(senderId, recipientId);
   if (!allowed || await profileRepo.areUsersBlocked(senderId, recipientId)) {
@@ -130,4 +130,5 @@ module.exports = {
   prepareMessageForRecipient,
   canInteract,
 };
+
 

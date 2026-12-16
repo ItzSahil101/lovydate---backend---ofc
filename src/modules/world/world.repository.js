@@ -43,7 +43,7 @@ async function ensureMember(userId) {
 }
 
 async function getOrCreateViewerAlias(viewerId, memberId) {
-  if (viewerId === memberId) return null;
+  if (String(viewerId) === String(memberId)) return null;
 
   for (let attempt = 0; attempt < 30; attempt++) {
     const alias = crypto.randomBytes(3).toString('hex');
