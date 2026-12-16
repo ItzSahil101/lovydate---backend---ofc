@@ -42,6 +42,28 @@ async function ensureMember(userId) {
   }
 }
 
+async function getOrCreateViewerAlias(viewerId, memberId) {
+  if (viewerId === memberId) return null;
+
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const alias = crypto.randomBytes(3).toString('hex');
+
+    try {
+      const result = await query(
+        `INSERT INTO world_viewer_aliases
+           (viewer_user_id, member_user_id, alias)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (viewer_user_id, member_user_id)
+         DO UPDATE SET member_user_id = EXCLUDED.member_user_id
+         RETURNING alias`,
+        [viewerId, memberId, alias]
+      );
+      return result.rows[0].alias;
+    } catch (error) {
+      if (error.code !== '23505' || attempt === 29) throw error;
+    }
+  }
+}
 async function getMember(userId) {
   const result = await query(
     `SELECT anonymous_id AS "anonymousId",
@@ -112,8 +134,7 @@ module.exports = {
   getUserEligibility,
   ensureMember,
   getMember,
+  getOrCreateViewerAlias,
   getRecentMessages,
   createMessage,
 };
-
-

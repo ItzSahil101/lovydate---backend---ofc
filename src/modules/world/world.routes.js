@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
 const worldReportController = require('./world.report.controller');
 const worldController = require('./world.controller');
@@ -16,6 +16,18 @@ router.get('/profile-requests',
   rateLimiter({ action: 'world-profile-requests', max: 30, windowSeconds: 60 }),
   consentController.getIncomingRequests
 );
+router.get(
+  '/profile-requests/outgoing',
+  rateLimiter({ action: 'world-profile-outgoing', max: 30, windowSeconds: 60 }),
+  consentController.getOutgoingRequests
+);
+
+router.delete(
+  '/profile-requests/:requestId',
+  rateLimiter({ action: 'world-profile-cancel', max: 20, windowSeconds: 60 }),
+  consentController.cancelOutgoingRequest
+);
+
 router.patch('/profile-requests/:requestId',
   rateLimiter({ action: 'world-profile-response', max: 20, windowSeconds: 60 }),
   consentController.respondToRequest

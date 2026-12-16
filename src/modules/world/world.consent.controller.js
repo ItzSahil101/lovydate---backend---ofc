@@ -13,6 +13,31 @@ async function getIncomingRequests(req, res, next) {
   } catch (err) { next(err); }
 }
 
+async function getOutgoingRequests(req, res, next) {
+  try {
+    return success(
+      res,
+      await consentService.getOutgoingRequests(req.user.userId)
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function cancelOutgoingRequest(req, res, next) {
+  try {
+    return success(
+      res,
+      await consentService.cancelOutgoingRequest(
+        req.user.userId,
+        req.params.requestId
+      )
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function respondToRequest(req, res, next) {
   try {
     return success(res, await consentService.respondToRequest(
@@ -32,6 +57,8 @@ async function getConsentedProfile(req, res, next) {
 module.exports = {
   requestProfile,
   getIncomingRequests,
+  getOutgoingRequests,
+  cancelOutgoingRequest,
   respondToRequest,
   getConsentedProfile,
 };

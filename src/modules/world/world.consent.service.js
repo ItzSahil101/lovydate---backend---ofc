@@ -1,4 +1,4 @@
-﻿const repo = require('./world.consent.repository');
+const repo = require('./world.consent.repository');
 const worldRepo = require('./world.repository');
 const worldService = require('./world.service');
 const profileService = require('../profiles/profile.service');
@@ -56,7 +56,54 @@ async function requestProfile(userId, anonymousId) {
 
 async function getIncomingRequests(userId) {
   await worldService.joinWorld(userId);
-  return repo.getIncomingRequests(userId);
+  const requests = await repo.getIncomingRequests(userId);
+
+  return Promise.all(requests.map(async (request) => {
+    const profile = await profileService.getPublicProfile(
+      request.requesterId,
+      userId
+    );
+
+    return {
+      requestId: request.requestId,
+      requestedAt: request.requestedAt,
+      profile,
+    };
+  }));
+}
+
+async function getOutgoingRequests(userId) {
+  await worldService.joinWorld(userId);
+  const requests = await repo.getOutgoingRequests(userId);
+
+  return Promise.all(requests.map(async (request) => {
+    const publicId = await worldRepo.getOrCreateViewerAlias(
+      userId,
+      request.targetId
+    );
+
+    return {
+      requestId: request.requestId,
+      publicId,
+      requestedAt: request.requestedAt,
+    };
+  }));
+}
+
+async function cancelOutgoingRequest(userId, requestId) {
+  await worldService.joinWorld(userId);
+
+  if (!uuidPattern.test(requestId || '')) {
+    throw new BadRequestError('Invalid request ID.');
+  }
+
+  const result = await repo.cancelRequest(userId, requestId);
+
+  if (!result) {
+    throw new NotFoundError('Pending request not found.');
+  }
+
+  return result;
 }
 
 async function respondToRequest(userId, requestId, action) {
@@ -122,7 +169,8 @@ async function getConsentedProfile(userId, anonymousId) {
 module.exports = {
   requestProfile,
   getIncomingRequests,
+  getOutgoingRequests,
+  cancelOutgoingRequest,
   respondToRequest,
   getConsentedProfile,
 };
-

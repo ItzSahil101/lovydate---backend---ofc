@@ -25,7 +25,7 @@ async function getIncomingRequests(userId) {
   const result = await query(
     `SELECT r.id AS "requestId",
             wm.anonymous_id AS "anonymousId",
-            wm.public_id AS "publicId",
+            r.requester_user_id AS "requesterId",
             r.requested_at AS "requestedAt"
      FROM world_profile_requests r
      JOIN world_members wm ON wm.user_id = r.requester_user_id
@@ -34,6 +34,32 @@ async function getIncomingRequests(userId) {
     [userId]
   );
   return result.rows;
+}
+
+async function getOutgoingRequests(userId) {
+  const result = await query(
+    `SELECT r.id AS "requestId",
+            r.target_user_id AS "targetId",
+            r.requested_at AS "requestedAt"
+     FROM world_profile_requests r
+     WHERE r.requester_user_id = $1 AND r.status = 'pending'
+     ORDER BY r.requested_at DESC`,
+    [userId]
+  );
+  return result.rows;
+}
+
+async function cancelRequest(userId, requestId) {
+  const result = await query(
+    `UPDATE world_profile_requests
+     SET status = 'rejected', responded_at = NOW()
+     WHERE id = $1
+       AND requester_user_id = $2
+       AND status = 'pending'
+     RETURNING id, status`,
+    [requestId, userId]
+  );
+  return result.rows[0] || null;
 }
 
 async function getPendingRequest(userId, requestId) {
@@ -112,6 +138,8 @@ module.exports = {
   createRequest,
   getRequest,
   getIncomingRequests,
+  getOutgoingRequests,
+  cancelRequest,
   getPendingRequest,
   respondToRequest,
   hasConsent,

@@ -6,6 +6,9 @@ const state = {
   members: {},
   target: { userId: "user-b" },
   pending: { requesterId: "user-a" },
+  incomingRequests: [],
+  outgoingRequests: [],
+  cancelResult: { id: "request-1", status: "rejected" },
   consent: false,
   blocked: false,
   profileCalls: 0,
@@ -16,7 +19,10 @@ const repo = {
   getUserByAnonymousId: async () => state.target,
   createRequest: async () => ({ rows: [{ id: "request-1", status: "pending" }] }),
   getRequest: async () => null,
-  getIncomingRequests: async () => [],
+  getIncomingRequests: async () => state.incomingRequests,
+  getOutgoingRequests: async () => state.outgoingRequests,
+  cancelRequest: async (userId, requestId) =>
+    userId === "user-a" && requestId === requestId ? state.cancelResult : null,
   getPendingRequest: async () => state.pending,
   respondToRequest: async () => {
     state.responseCalls++;
@@ -28,6 +34,8 @@ const repo = {
 const worldRepo = {
   getMember: async (id) => state.members[id] || null,
   getUserEligibility: async (id) => state.eligibility[id] || null,
+  getOrCreateViewerAlias: async (viewerId, memberId) =>
+    viewerId === "user-a" && memberId === "user-b" ? "World-ANON123" : "World-OTHER456",
 };
 
 const worldService = {
@@ -68,6 +76,9 @@ beforeEach(() => {
   };
   state.target = { userId: "user-b" };
   state.pending = { requesterId: "user-a" };
+  state.incomingRequests = [];
+  state.outgoingRequests = [];
+  state.cancelResult = { id: "request-1", status: "rejected" };
   state.consent = false;
   state.blocked = false;
   state.profileCalls = 0;
@@ -129,4 +140,57 @@ test("reveals profile only after consent and eligibility checks", async () => {
   const result = await service.getConsentedProfile("user-a", "World-b1b2c3d4e5");
   assert.deepEqual(result, { displayName: "Alice" });
   assert.equal(state.profileCalls, 1);
+});
+
+
+test("incoming requests reveal the requester profile only to the recipient", async () => {
+  state.incomingRequests = [{
+    requestId,
+    requesterId: "user-a",
+    anonymousId: "World-a1b2c3d4e5",
+    requestedAt: "2026-12-16T00:00:00.000Z",
+  }];
+
+  const result = await service.getIncomingRequests("user-b");
+
+  assert.equal(result.length, 1);
+  assert.deepEqual(result[0].profile, { displayName: "Alice" });
+  assert.equal(result[0].requestId, requestId);
+  assert.equal("requesterId" in result[0], false);
+  assert.equal("anonymousId" in result[0], false);
+  assert.equal(state.profileCalls, 1);
+});
+
+test("outgoing requests expose only the recipient anonymous alias", async () => {
+  state.outgoingRequests = [{
+    requestId,
+    targetId: "user-b",
+    requestedAt: "2026-12-16T00:00:00.000Z",
+  }];
+
+  const result = await service.getOutgoingRequests("user-a");
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].publicId, "World-ANON123");
+  assert.equal("targetId" in result[0], false);
+  assert.equal("profile" in result[0], false);
+  assert.equal("userId" in result[0], false);
+});
+
+test("requester can cancel their pending request", async () => {
+  const result = await service.cancelOutgoingRequest("user-a", requestId);
+  assert.deepEqual(result, { id: "request-1", status: "rejected" });
+});
+
+test("invalid cancellation request ID is rejected", async () => {
+  await assert.rejects(
+    service.cancelOutgoingRequest("user-a", "invalid-id")
+  );
+});
+
+test("cancellation fails when the request is not owned or pending", async () => {
+  state.cancelResult = null;
+  await assert.rejects(
+    service.cancelOutgoingRequest("user-a", requestId)
+  );
 });

@@ -73,3 +73,23 @@ test("accepted request cannot be changed by a second response", async () => {
   const result = await repo.respondToRequest(b, pending.id, "rejected");
   assert.equal(result, null);
 });
+
+
+test("only the requester can cancel, and a cancelled request can be retried", async () => {
+  const created = await repo.createRequest(b, a);
+  const requestId = created.rows[0].id;
+
+  assert.equal(await repo.cancelRequest(a, requestId), null);
+
+  const outgoing = await repo.getOutgoingRequests(b);
+  assert.equal(outgoing.length, 1);
+  assert.equal(outgoing[0].targetId, a);
+
+  const cancelled = await repo.cancelRequest(b, requestId);
+  assert.equal(cancelled.status, "rejected");
+
+  assert.equal((await repo.getOutgoingRequests(b)).length, 0);
+
+  const retried = await repo.createRequest(b, a);
+  assert.equal(retried.rows[0].status, "pending");
+});
