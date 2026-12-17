@@ -9,7 +9,13 @@ const query = async (sql, params) => db.query(sql, params);
 const poolPath = require.resolve("../src/infrastructure/database/pool");
 
 require.cache[poolPath] = {
-  id: poolPath, filename: poolPath, loaded: true, exports: { query },
+  id: poolPath, filename: poolPath, loaded: true, exports: {
+    query,
+    withTransaction: (callback) =>
+      db.transaction(async (tx) =>
+        callback({ query: (sql, params) => tx.query(sql, params) })
+      ),
+  },
 };
 
 const repo = require("../src/modules/world/world.consent.repository");
@@ -22,6 +28,7 @@ before(async () => {
   await db.exec(read("001_initial_schema.sql").replace(/CREATE EXTENSION[^;]+;/g, ""));
   await db.exec(read("025_world_chat.sql"));
   await db.exec(read("026_world_public_ids.sql"));
+  await db.exec(read("027_world_message_unsend.sql"));
   for (const statement of read("026_world_profile_consent.sql").split(";").map(s => s.trim()).filter(Boolean)) { await db.exec(statement + ";"); }
 
   for (const [id, name] of [[a, "Alice"], [b, "Bob"]]) {

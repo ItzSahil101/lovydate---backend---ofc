@@ -185,16 +185,16 @@ async function getRelationshipStatus(viewerId, memberId) {
        ) THEN 'accepted'
        WHEN EXISTS (
          SELECT 1 FROM world_profile_requests
-         WHERE requester_user_id = $1
-           AND target_user_id = $2
-           AND status = 'pending'
-       ) THEN 'sent'
-       WHEN EXISTS (
-         SELECT 1 FROM world_profile_requests
          WHERE requester_user_id = $2
            AND target_user_id = $1
            AND status = 'pending'
        ) THEN 'received'
+       WHEN EXISTS (
+         SELECT 1 FROM world_profile_requests
+         WHERE requester_user_id = $1
+           AND target_user_id = $2
+           AND status = 'pending'
+       ) THEN 'sent'
        ELSE 'none'
      END AS status`,
     [viewerId, memberId]

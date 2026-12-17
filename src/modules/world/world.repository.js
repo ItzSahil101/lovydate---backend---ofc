@@ -82,6 +82,7 @@ async function getRecentMessages(userId) {
        m.id,
        m.user_id AS "userId",
        m.content,
+       m.is_unsent AS "isUnsent",
        m.created_at AS "createdAt",
        wm.anonymous_id AS "anonymousId",
        wm.public_id AS "publicId",
@@ -130,6 +131,20 @@ async function createMessage(userId, content) {
   return result.rows[0];
 }
 
+
+async function deleteMessage(userId, messageId) {
+  const result = await query(
+    `UPDATE world_messages
+     SET is_unsent = TRUE,
+         content = 'This message was unsent'
+     WHERE id = $1 AND user_id = $2 AND is_unsent = FALSE
+     RETURNING id`,
+    [messageId, userId]
+  );
+
+  return result.rows[0] || null;
+}
+
 module.exports = {
   getUserEligibility,
   ensureMember,
@@ -137,4 +152,5 @@ module.exports = {
   getOrCreateViewerAlias,
   getRecentMessages,
   createMessage,
+  deleteMessage,
 };

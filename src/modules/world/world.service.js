@@ -51,6 +51,7 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
     id: message.id,
     senderId,
     content: message.content,
+    isUnsent: message.isUnsent === true,
     createdAt: message.createdAt,
     anonymousId: message.anonymousId,
     publicId: await worldRepo.getOrCreateViewerAlias(recipientId, senderId),

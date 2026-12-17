@@ -41,8 +41,17 @@ async function requestProfile(userId, anonymousId) {
     throw new NotFoundError('World member not found.', 'WORLD_MEMBER_NOT_FOUND');
   }
 
-  if (await repo.hasConsent(userId, target.userId)) {
+  const relationshipStatus = await repo.getRelationshipStatus(
+    userId,
+    target.userId
+  );
+
+  if (relationshipStatus === 'accepted') {
     return { requestId: null, status: 'accepted' };
+  }
+
+  if (relationshipStatus === 'received') {
+    return { requestId: null, status: 'received' };
   }
 
   const result = await repo.createRequest(userId, target.userId);

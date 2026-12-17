@@ -1,4 +1,4 @@
-﻿const { test, beforeEach } = require("node:test");
+const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 
 const state = {
@@ -12,6 +12,7 @@ const state = {
 const worldRepo = {
   getUserEligibility: async () => state.eligibility,
   ensureMember: async () => state.member,
+  getOrCreateViewerAlias: async (viewerId, memberId) => "a1b2c3",
   getRecentMessages: async () => state.messages,
   createMessage: async (userId, content) => {
     state.createdMessage = { userId, content };
@@ -30,6 +31,7 @@ function stub(relativePath, exports) {
 
 stub("../src/modules/world/world.repository", worldRepo);
 stub("../src/modules/profiles/profile.repository", profileRepo);
+stub("../src/modules/world/world.consent.repository", { hasConsent: async () => false, getRelationshipStatus: async () => null });
 
 const service = require("../src/modules/world/world.service");
 
@@ -67,7 +69,9 @@ test("World message history returns the repository messages", async () => {
   state.messages = [{ id: "message-1", content: "Hello" }];
   const result = await service.getMessages("user-1");
   assert.equal(result.limit, 150);
-  assert.deepEqual(result.messages, state.messages);
+  assert.equal(result.messages[0].id, "message-1");
+  assert.equal(result.messages[0].content, "Hello");
+  assert.equal(result.messages[0].isConsented, false);
 });
 
 test("World accepts valid messages", async () => {

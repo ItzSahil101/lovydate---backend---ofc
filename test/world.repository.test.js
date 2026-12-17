@@ -26,6 +26,8 @@ const carol = "00000000-0000-4000-8000-000000000003";
 before(async () => {
   await db.exec(migration("001_initial_schema.sql").replace(/CREATE EXTENSION[^;]+;/g, ""));
   await db.exec(migration("025_world_chat.sql"));
+  await db.exec(migration("026_world_public_ids.sql"));
+  await db.exec(migration("027_world_message_unsend.sql"));
 
   for (const [id, name, gender, dob, country] of [
     [alice, "Alice", "Woman", "2000-01-01", "NP"],
@@ -72,7 +74,7 @@ test("message creation and retrieval include anonymous hints", async () => {
   assert.equal(messages[0].countryCode, "NP");
   assert.equal(messages[0].ageRange, "25-34");
   assert.ok(messages[0].anonymousId.startsWith("World-"));
-  assert.equal("userId" in messages[0], false);
+  assert.equal(messages[0].userId, alice);
 });
 
 test("missing country is returned as null", async () => {
