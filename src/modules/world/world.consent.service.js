@@ -41,6 +41,10 @@ async function requestProfile(userId, anonymousId) {
     throw new NotFoundError('World member not found.', 'WORLD_MEMBER_NOT_FOUND');
   }
 
+  if (await repo.hasConsent(userId, target.userId)) {
+    return { requestId: null, status: 'accepted' };
+  }
+
   const result = await repo.createRequest(userId, target.userId);
   if (result.rows[0]) {
     emitToUser(target.userId, 'world:profile-request-received', {
@@ -135,10 +139,12 @@ async function respondToRequest(userId, requestId, action) {
   if (!result) throw new NotFoundError('Pending request not found.');
 
   if (action === 'accept') {
-    emitToUser(pending.requesterId, 'world:profile-request-accepted', {
+    const event = {
       requestId: result.id,
       status: result.status,
-    });
+    };
+    emitToUser(pending.requesterId, 'world:profile-request-accepted', event);
+    emitToUser(userId, 'world:profile-request-accepted', event);
   }
 
   return result;

@@ -1,4 +1,4 @@
-const { query } = require('../../infrastructure/database/pool');
+const { query, withTransaction } = require('../../infrastructure/database/pool');
 
 async function createRequest(requesterId, targetId) {
   return query(
@@ -72,16 +72,39 @@ async function getPendingRequest(userId, requestId) {
   return result.rows[0] || null;
 }
 async function respondToRequest(userId, requestId, status) {
-  const result = await query(
-    `UPDATE world_profile_requests AS wr
-     SET status = $3, responded_at = NOW()
-     WHERE wr.id = $1
-       AND wr.target_user_id = $2
-       AND wr.status = 'pending'
-       AND (
-         $3 <> 'accepted'
-         OR (
-           EXISTS (
+  return withTransaction(async (client) => {
+    const locked = await client.query(
+      `SELECT requester_user_id AS "requesterId",
+              target_user_id AS "targetId"
+       FROM world_profile_requests
+       WHERE id = $1
+         AND target_user_id = $2
+         AND status = 'pending'
+       FOR UPDATE`,
+      [requestId, userId]
+    );
+
+    const pending = locked.rows[0];
+    if (!pending) return null;
+
+    const { requesterId, targetId } = pending;
+
+    await client.query(
+      `SELECT pg_advisory_xact_lock(
+         hashtext(LEAST($1::text, $2::text)),
+         hashtext(GREATEST($1::text, $2::text))
+       )`,
+      [requesterId, targetId]
+    );
+
+    if (status === 'accepted') {
+      const accepted = await client.query(
+        `UPDATE world_profile_requests AS wr
+         SET status = 'accepted', responded_at = NOW()
+         WHERE wr.id = $1
+           AND wr.target_user_id = $2
+           AND wr.status = 'pending'
+           AND EXISTS (
              SELECT 1 FROM users u
              JOIN profiles p ON p.user_id = u.id
              WHERE u.id = wr.target_user_id
@@ -102,14 +125,38 @@ async function respondToRequest(userId, requestId, status) {
                 OR (b.blocker_user_id = wr.target_user_id
                     AND b.blocked_user_id = wr.requester_user_id)
            )
-         )
-       )
-     RETURNING id, status`,
-    [requestId, userId, status]
-  );
-  return result.rows[0] || null;
-}
+         RETURNING id, status`,
+        [requestId, userId]
+      );
 
+      if (!accepted.rows[0]) return null;
+
+      // Acceptance of either direction completes mutual consent.
+      await client.query(
+        `UPDATE world_profile_requests
+         SET status = 'accepted', responded_at = NOW()
+         WHERE requester_user_id = $1
+           AND target_user_id = $2
+           AND status = 'pending'`,
+        [targetId, requesterId]
+      );
+
+      return accepted.rows[0];
+    }
+
+    const rejected = await client.query(
+      `UPDATE world_profile_requests
+       SET status = 'rejected', responded_at = NOW()
+       WHERE id = $1
+         AND target_user_id = $2
+         AND status = 'pending'
+       RETURNING id, status`,
+      [requestId, userId]
+    );
+
+    return rejected.rows[0] || null;
+  });
+}
 async function hasConsent(firstId, secondId) {
   const result = await query(
     `SELECT EXISTS (
@@ -125,6 +172,35 @@ async function hasConsent(firstId, secondId) {
   return result.rows[0].allowed;
 }
 
+async function getRelationshipStatus(viewerId, memberId) {
+  const result = await query(
+    `SELECT CASE
+       WHEN EXISTS (
+         SELECT 1 FROM world_profile_requests
+         WHERE status = 'accepted'
+           AND (
+             (requester_user_id = $1 AND target_user_id = $2)
+             OR (requester_user_id = $2 AND target_user_id = $1)
+           )
+       ) THEN 'accepted'
+       WHEN EXISTS (
+         SELECT 1 FROM world_profile_requests
+         WHERE requester_user_id = $1
+           AND target_user_id = $2
+           AND status = 'pending'
+       ) THEN 'sent'
+       WHEN EXISTS (
+         SELECT 1 FROM world_profile_requests
+         WHERE requester_user_id = $2
+           AND target_user_id = $1
+           AND status = 'pending'
+       ) THEN 'received'
+       ELSE 'none'
+     END AS status`,
+    [viewerId, memberId]
+  );
+  return result.rows[0].status;
+}
 async function getUserByAnonymousId(anonymousId) {
   const result = await query(
     `SELECT user_id AS "userId"
@@ -143,5 +219,6 @@ module.exports = {
   getPendingRequest,
   respondToRequest,
   hasConsent,
+  getRelationshipStatus,
   getUserByAnonymousId,
 };

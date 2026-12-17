@@ -64,8 +64,14 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
 
   if (String(senderId) === String(recipientId)) return result;
 
-  const allowed = await consentRepo.hasConsent(senderId, recipientId);
-  if (!allowed || await profileRepo.areUsersBlocked(senderId, recipientId)) {
+  const relationshipStatus = await consentRepo.getRelationshipStatus(
+    recipientId,
+    senderId
+  );
+  result.requestStatus = relationshipStatus;
+
+  if (relationshipStatus !== 'accepted' ||
+      await profileRepo.areUsersBlocked(senderId, recipientId)) {
     return result;
   }
 
@@ -118,6 +124,31 @@ async function sendMessage(userId, rawContent) {
   };
 }
 
+async function unsendMessage(userId, rawMessageId) {
+  if (
+    typeof rawMessageId !== 'string' ||
+    !rawMessageId.trim() ||
+    rawMessageId.trim().length > 100
+  ) {
+    throw new BadRequestError('Invalid message ID.', 'INVALID_MESSAGE_ID');
+  }
+
+  await getWorldMember(userId);
+
+  const deleted = await worldRepo.deleteMessage(
+    userId,
+    rawMessageId.trim()
+  );
+
+  if (!deleted) {
+    throw new ForbiddenError(
+      'You can only unsend your own messages or messages that still exist.'
+    );
+  }
+
+  return { id: deleted.id };
+}
+
 async function canInteract(firstUserId, secondUserId) {
   if (firstUserId === secondUserId) return false;
   return !(await profileRepo.areUsersBlocked(firstUserId, secondUserId));
@@ -127,6 +158,7 @@ module.exports = {
   joinWorld,
   getMessages,
   sendMessage,
+  unsendMessage,
   prepareMessageForRecipient,
   canInteract,
 };
