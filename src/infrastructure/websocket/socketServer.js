@@ -202,6 +202,43 @@ async function initSocketServer(httpServer) {
         socket.emit('world:error', { message: 'Unable to send World message.' });
       }
     });
+    socket.on('unsend:world-message', async (payload) => {
+      try {
+        const room = 'world:global';
+
+        if (!socket.rooms.has(room)) {
+          socket.emit('world:error', {
+            message: 'Join World before unsending a message.',
+          });
+          return;
+        }
+
+        const rateKey = `world:socket-unsend:${userId}`;
+        const count = await redis.incr(rateKey);
+        if (count === 1) await redis.expire(rateKey, 60);
+
+        if (count > 10) {
+          socket.emit('world:error', {
+            message: 'Unsend rate limit reached.',
+          });
+          return;
+        }
+
+        const result = await worldService.unsendMessage(
+          userId,
+          payload?.messageId
+        );
+
+        io.to(room).emit('world:message-unsent', {
+          id: result.id,
+        });
+      } catch {
+        socket.emit('world:error', {
+          message: 'Unable to unsend World message.',
+        });
+      }
+    });
+
     socket.on('join:conversation', async (conversationId) => {
       if (typeof conversationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(conversationId)) return;
       try {
