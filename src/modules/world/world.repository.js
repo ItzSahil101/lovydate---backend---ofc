@@ -14,7 +14,6 @@ async function getUserEligibility(userId) {
      WHERE u.id = $1`,
     [userId]
   );
-
   return result.rows[0] || null;
 }
 
@@ -34,7 +33,6 @@ async function ensureMember(userId) {
                    age_group AS "ageGroup"`,
         [userId, anonymousId, publicId]
       );
-
       return result.rows[0];
     } catch (error) {
       if (error.code !== '23505' || attempt === 19) throw error;
@@ -47,7 +45,6 @@ async function getOrCreateViewerAlias(viewerId, memberId) {
 
   for (let attempt = 0; attempt < 30; attempt++) {
     const alias = crypto.randomBytes(3).toString('hex');
-
     try {
       const result = await query(
         `INSERT INTO world_viewer_aliases
@@ -64,6 +61,7 @@ async function getOrCreateViewerAlias(viewerId, memberId) {
     }
   }
 }
+
 async function getMember(userId) {
   const result = await query(
     `SELECT anonymous_id AS "anonymousId",
@@ -72,7 +70,6 @@ async function getMember(userId) {
      WHERE user_id = $1`,
     [userId]
   );
-
   return result.rows[0] || null;
 }
 
@@ -98,12 +95,37 @@ async function getRecentMessages(userId) {
          WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 35 THEN '25-34'
          WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 45 THEN '35-44'
          ELSE '45+'
-       END AS "ageRange"
+       END AS "ageRange",
+       reply.id AS "replyId",
+       reply.user_id AS "replyUserId",
+       reply.content AS "replyContent",
+       reply.is_unsent AS "replyIsUnsent",
+       reply_wm.anonymous_id AS "replyAnonymousId",
+       COALESCE(reactions.items, '[]'::jsonb) AS reactions
      FROM world_messages m
      JOIN world_members wm ON wm.user_id = m.user_id
      JOIN users u ON u.id = m.user_id
      JOIN profiles p ON p.user_id = m.user_id
      LEFT JOIN user_locations ul ON ul.user_id = m.user_id
+     LEFT JOIN world_messages reply ON reply.id = m.reply_to_message_id
+     LEFT JOIN world_members reply_wm ON reply_wm.user_id = reply.user_id
+     LEFT JOIN LATERAL (
+       SELECT jsonb_agg(
+         jsonb_build_object(
+           'emoji', grouped.emoji,
+           'count', grouped.reaction_count,
+           'reactedByMe', grouped.reacted_by_me
+         )
+       ) AS items
+       FROM (
+         SELECT emoji,
+                COUNT(*)::int AS reaction_count,
+                BOOL_OR(user_id = $1) AS reacted_by_me
+         FROM world_message_reactions
+         WHERE message_id = m.id
+         GROUP BY emoji
+       ) grouped
+     ) reactions ON TRUE
      WHERE wm.age_group = 'adult'
        AND u.status = 'active'
        AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18
@@ -112,25 +134,106 @@ async function getRecentMessages(userId) {
          WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = m.user_id)
             OR (b.blocker_user_id = m.user_id AND b.blocked_user_id = $1)
        )
+       AND NOT EXISTS (
+         SELECT 1 FROM world_message_user_deletions d
+         WHERE d.message_id = m.id AND d.user_id = $1
+       )
      ORDER BY m.created_at DESC
      LIMIT 150`,
     [userId]
   );
-
   return result.rows.reverse();
 }
 
-async function createMessage(userId, content) {
+async function getReplyTarget(userId, messageId) {
   const result = await query(
-    `INSERT INTO world_messages (user_id, content)
-     VALUES ($1, $2)
-     RETURNING id, user_id AS "userId", content, created_at AS "createdAt"`,
-    [userId, content]
+    `SELECT m.id, m.content, m.is_unsent AS "isUnsent",
+            m.user_id AS "userId",
+            wm.anonymous_id AS "anonymousId"
+     FROM world_messages m
+     JOIN world_members wm ON wm.user_id = m.user_id
+     WHERE m.id = $1
+       AND m.is_unsent = FALSE
+       AND NOT EXISTS (
+         SELECT 1 FROM blocks b
+         WHERE (b.blocker_user_id = $2 AND b.blocked_user_id = m.user_id)
+            OR (b.blocker_user_id = m.user_id AND b.blocked_user_id = $2)
+       )`,
+    [messageId, userId]
   );
-
+  return result.rows[0] || null;
+}
+async function createMessage(userId, content, replyToMessageId = null) {
+  const result = await query(
+    `INSERT INTO world_messages (user_id, content, reply_to_message_id)
+     VALUES ($1, $2, $3)
+     RETURNING id, user_id AS "userId", content,
+               reply_to_message_id AS "replyToMessageId",
+               created_at AS "createdAt"`,
+    [userId, content, replyToMessageId]
+  );
   return result.rows[0];
 }
 
+async function reactToMessage(userId, messageId, emoji) {
+  if (!emoji) {
+    await query(
+      `DELETE FROM world_message_reactions
+       WHERE message_id = $1 AND user_id = $2`,
+      [messageId, userId]
+    );
+  } else {
+    await query(
+      `INSERT INTO world_message_reactions (message_id, user_id, emoji)
+       SELECT $1, $2, $3
+       WHERE EXISTS (
+         SELECT 1 FROM world_messages
+         WHERE id = $1 AND is_unsent = FALSE
+       )
+       ON CONFLICT (message_id, user_id)
+       DO UPDATE SET emoji = EXCLUDED.emoji, created_at = NOW()`,
+      [messageId, userId, emoji]
+    );
+  }
+
+  const result = await query(
+    `SELECT emoji,
+            COUNT(*)::int AS count,
+            BOOL_OR(user_id = $2) AS "reactedByMe"
+     FROM world_message_reactions
+     WHERE message_id = $1
+     GROUP BY emoji
+     ORDER BY MIN(created_at)`,
+    [messageId, userId]
+  );
+  return result.rows;
+}
+
+async function getMessageReactions(messageId, userId) {
+  const result = await query(
+    `SELECT emoji,
+            COUNT(*)::int AS count,
+            BOOL_OR(user_id = $2) AS "reactedByMe"
+     FROM world_message_reactions
+     WHERE message_id = $1
+     GROUP BY emoji
+     ORDER BY MIN(created_at)`,
+    [messageId, userId]
+  );
+  return result.rows;
+}
+async function deleteMessageForMe(userId, messageId) {
+  const result = await query(
+    `INSERT INTO world_message_user_deletions (message_id, user_id)
+     SELECT m.id, $2
+     FROM world_messages m
+     WHERE m.id = $1
+     ON CONFLICT (message_id, user_id) DO NOTHING
+     RETURNING message_id AS id`,
+    [messageId, userId]
+  );
+  return result.rows[0] || null;
+}
 
 async function deleteMessage(userId, messageId) {
   const result = await query(
@@ -141,7 +244,6 @@ async function deleteMessage(userId, messageId) {
      RETURNING id`,
     [messageId, userId]
   );
-
   return result.rows[0] || null;
 }
 
@@ -152,5 +254,9 @@ module.exports = {
   getOrCreateViewerAlias,
   getRecentMessages,
   createMessage,
+  getReplyTarget,
+  reactToMessage,
+  getMessageReactions,
+  deleteMessageForMe,
   deleteMessage,
 };

@@ -154,7 +154,7 @@ async function initSocketServer(httpServer) {
           return;
         }
 
-        const message = await worldService.sendMessage(userId, payload?.content);
+        const message = await worldService.sendMessage(userId, payload?.content, payload?.replyToMessageId);
 
         const blocked = await query(
           `SELECT blocked_user_id AS id FROM blocks WHERE blocker_user_id = $1
@@ -198,8 +198,62 @@ async function initSocketServer(httpServer) {
             recipient.emit('world:new-message', recipientMessage);
           }
         }
-      } catch {
+      } catch (error) {
+        if (error?.code === 'WORLD_LANGUAGE_BLOCKED') {
+          socket.emit('world:error', {
+            code: 'WORLD_LANGUAGE_BLOCKED',
+            message: 'Please mind your language. This message cannot be sent.',
+          });
+          return;
+        }
         socket.emit('world:error', { message: 'Unable to send World message.' });
+      }
+    });
+    socket.on('react:world-message', async (payload) => {
+      try {
+        const room = 'world:global';
+        if (!socket.rooms.has(room)) {
+          socket.emit('world:error', { message: 'Join World before reacting.' });
+          return;
+        }
+
+        const rateKey = `world:socket-react:${userId}`;
+        const count = await redis.incr(rateKey);
+        if (count === 1) await redis.expire(rateKey, 60);
+        if (count > 30) {
+          socket.emit('world:error', { message: 'Reaction rate limit reached.' });
+          return;
+        }
+
+        const result = await worldService.reactToMessage(
+          userId, payload?.messageId, payload?.emoji
+        );
+
+        const recipients = await io.in(room).fetchSockets();
+        for (const recipient of recipients) {
+          const recipientId = recipient.data?.userId;
+          if (!recipientId) continue;
+
+          if (String(recipientId) !== String(userId)) {
+            try {
+              await worldService.joinWorld(recipientId);
+              if (!(await worldService.canInteract(userId, recipientId))) continue;
+            } catch {
+              await recipient.leave(room);
+              continue;
+            }
+          }
+
+          const reactions = await worldService.getMessageReactionsForRecipient(
+            result.id, recipientId
+          );
+          recipient.emit('world:message-updated', {
+            id: result.id,
+            reactions,
+          });
+        }
+      } catch {
+        socket.emit('world:error', { message: 'Unable to update World reaction.' });
       }
     });
     socket.on('unsend:world-message', async (payload) => {

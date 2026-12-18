@@ -60,6 +60,17 @@ router.post(
   worldController.sendMessage
 );
 
+router.put(
+  '/messages/:messageId/reaction',
+  rateLimiter({ action: 'world-message-reaction', max: 60, windowSeconds: 60 }),
+  worldController.reactToMessage
+);
+
+router.delete(
+  '/messages/:messageId',
+  rateLimiter({ action: 'world-message-delete-me', max: 30, windowSeconds: 60 }),
+  worldController.deleteMessageForMe
+);
 router.post(
   '/members/:anonymousId/report',
   rateLimiter({ action: 'world-report', max: 5, windowSeconds: 60 }),

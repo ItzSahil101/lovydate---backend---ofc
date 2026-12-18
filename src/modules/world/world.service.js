@@ -1,8 +1,12 @@
 const worldRepo = require('./world.repository');
+const worldLanguageFilter = require('./world-language-filter');
 const consentRepo = require('./world.consent.repository');
 const profileRepo = require('../profiles/profile.repository');
 const profileService = require('../profiles/profile.service');
 const { BadRequestError, ForbiddenError } = require('../../shared/errors');
+
+const WORLD_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function normalizeWorldGender(value) {
   const gender = String(value || '').trim().toLowerCase().replace(/-/g, '_');
@@ -12,20 +16,23 @@ function normalizeWorldGender(value) {
   return null;
 }
 
+function validateMessageId(value) {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new BadRequestError('Invalid message ID.', 'INVALID_MESSAGE_ID');
+  }
+  return value;
+}
+
 async function getWorldMember(userId) {
   const eligibility = await worldRepo.getUserEligibility(userId);
-
   if (!eligibility || String(eligibility.status).toLowerCase() !== 'active') {
     throw new ForbiddenError('Your account cannot access World.');
   }
-
   const age = Number(eligibility.age);
   if (!Number.isInteger(age) || age < 18) {
     throw new ForbiddenError('World is available to users aged 18 and above.');
   }
-
   const member = await worldRepo.ensureMember(userId);
-
   return {
     ...member,
     hints: {
@@ -59,16 +66,24 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
     isMine: String(senderId) === String(recipientId),
     gender: message.gender ?? message.hints?.gender ?? null,
     countryCode: message.countryCode ?? message.hints?.countryCode ?? null,
+    reactions: message.reactions || [],
+    replyTo: null,
     isConsented: false,
     profile: null,
   };
 
+  if (message.replyId && message.replyUserId) {
+    result.replyTo = {
+      id: message.replyId,
+      content: message.replyIsUnsent ? 'This message was unsent' : message.replyContent,
+      isUnsent: message.replyIsUnsent === true,
+      publicId: await worldRepo.getOrCreateViewerAlias(recipientId, message.replyUserId),
+    };
+  }
+
   if (String(senderId) === String(recipientId)) return result;
 
-  const relationshipStatus = await consentRepo.getRelationshipStatus(
-    recipientId,
-    senderId
-  );
+  const relationshipStatus = await consentRepo.getRelationshipStatus(recipientId, senderId);
   result.requestStatus = relationshipStatus;
 
   if (relationshipStatus !== 'accepted' ||
@@ -77,33 +92,28 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
   }
 
   const profile = await profileService.getPublicProfile(senderId, recipientId);
-
   result.isConsented = true;
   result.profile = {
     id: profile.id,
     displayName: profile.displayName,
     photos: profile.photos || [],
   };
-
   return result;
 }
 
 async function getMessages(userId) {
   await getWorldMember(userId);
   const messages = await worldRepo.getRecentMessages(userId);
-
   const prepared = await Promise.all(messages.map((message) =>
     prepareMessageForRecipient(message, message.userId, userId)
   ));
-
   return { messages: prepared, limit: 150 };
 }
 
-async function sendMessage(userId, rawContent) {
+async function sendMessage(userId, rawContent, rawReplyToMessageId = null) {
   if (typeof rawContent !== 'string') {
     throw new BadRequestError('Message must be text.', 'INVALID_MESSAGE');
   }
-
   const content = rawContent.trim();
   if (!content || content.length > 500) {
     throw new BadRequestError(
@@ -113,7 +123,25 @@ async function sendMessage(userId, rawContent) {
   }
 
   const member = await getWorldMember(userId);
-  const message = await worldRepo.createMessage(userId, content);
+  if (worldLanguageFilter.containsBlockedLanguage(content)) {
+    throw new BadRequestError(
+      'Please mind your language. This message cannot be sent.',
+      'WORLD_LANGUAGE_BLOCKED'
+    );
+  }
+
+  let reply = null;
+  if (rawReplyToMessageId != null) {
+    const replyId = validateMessageId(rawReplyToMessageId);
+    reply = await worldRepo.getReplyTarget(userId, replyId);
+    if (!reply) {
+      throw new BadRequestError('The message being replied to is unavailable.', 'INVALID_REPLY_TARGET');
+    }
+  }
+
+  const message = await worldRepo.createMessage(
+    userId, content, reply ? reply.id : null
+  );
 
   return {
     ...message,
@@ -122,31 +150,44 @@ async function sendMessage(userId, rawContent) {
     publicId: member.publicId,
     ageGroup: member.ageGroup,
     hints: member.hints,
+    replyId: reply?.id || null,
+    replyUserId: reply?.userId || null,
+    replyContent: reply?.content || null,
+    replyIsUnsent: false,
+    reactions: [],
   };
 }
 
-async function unsendMessage(userId, rawMessageId) {
-  if (
-    typeof rawMessageId !== 'string' ||
-    !rawMessageId.trim() ||
-    rawMessageId.trim().length > 100
-  ) {
-    throw new BadRequestError('Invalid message ID.', 'INVALID_MESSAGE_ID');
-  }
-
+async function reactToMessage(userId, rawMessageId, emoji) {
   await getWorldMember(userId);
-
-  const deleted = await worldRepo.deleteMessage(
-    userId,
-    rawMessageId.trim()
-  );
-
-  if (!deleted) {
-    throw new ForbiddenError(
-      'You can only unsend your own messages or messages that still exist.'
-    );
+  const messageId = validateMessageId(rawMessageId);
+  if (typeof emoji !== 'string' || (emoji !== '' && !WORLD_REACTIONS.includes(emoji))) {
+    throw new BadRequestError('Unsupported reaction.', 'INVALID_WORLD_REACTION');
   }
+  const reactions = await worldRepo.reactToMessage(userId, messageId, emoji);
+  return { id: messageId, reactions };
+}
 
+async function getMessageReactionsForRecipient(messageId, recipientId) {
+  return worldRepo.getMessageReactions(messageId, recipientId);
+}
+async function deleteMessageForMe(userId, rawMessageId) {
+  await getWorldMember(userId);
+  const messageId = validateMessageId(rawMessageId);
+  const deleted = await worldRepo.deleteMessageForMe(userId, messageId);
+  if (!deleted) {
+    throw new ForbiddenError('This message is no longer available.');
+  }
+  return { id: deleted.id };
+}
+
+async function unsendMessage(userId, rawMessageId) {
+  const messageId = validateMessageId(rawMessageId);
+  await getWorldMember(userId);
+  const deleted = await worldRepo.deleteMessage(userId, messageId);
+  if (!deleted) {
+    throw new ForbiddenError('You can only unsend your own messages or messages that still exist.');
+  }
   return { id: deleted.id };
 }
 
@@ -159,9 +200,10 @@ module.exports = {
   joinWorld,
   getMessages,
   sendMessage,
+  reactToMessage,
+  getMessageReactionsForRecipient,
+  deleteMessageForMe,
   unsendMessage,
   prepareMessageForRecipient,
   canInteract,
 };
-
-
