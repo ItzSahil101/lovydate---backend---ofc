@@ -111,10 +111,9 @@ async function getSharedProfiles(userId) {
   for (const member of members) {
     if (!(await worldService.canInteract(userId, member.userId))) continue;
 
-    const anonymousId = await worldRepo.getOrCreateViewerAlias(
-      userId,
-      member.userId
-    );
+    const memberDetails = await worldRepo.getMember(member.userId);
+    const anonymousId = memberDetails?.anonymousId;
+    if (!anonymousId) continue;
     const profile = await profileService.getPublicProfile(
       member.userId,
       userId
