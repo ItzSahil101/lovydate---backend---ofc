@@ -1,4 +1,4 @@
-﻿const consentService = require('./world.consent.service');
+const consentService = require('./world.consent.service');
 const { success } = require('../../shared/response');
 
 async function requestProfile(req, res, next) {
@@ -13,6 +13,13 @@ async function getIncomingRequests(req, res, next) {
   } catch (err) { next(err); }
 }
 
+async function getSharedProfiles(req, res, next) {
+  try {
+    return success(res, await consentService.getSharedProfiles(req.user.userId));
+  } catch (err) {
+    next(err);
+  }
+}
 async function getOutgoingRequests(req, res, next) {
   try {
     return success(
@@ -58,6 +65,7 @@ module.exports = {
   requestProfile,
   getIncomingRequests,
   getOutgoingRequests,
+  getSharedProfiles,
   cancelOutgoingRequest,
   respondToRequest,
   getConsentedProfile,

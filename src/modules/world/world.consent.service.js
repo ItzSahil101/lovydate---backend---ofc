@@ -103,6 +103,28 @@ async function getOutgoingRequests(userId) {
   }));
 }
 
+async function getSharedProfiles(userId) {
+  await worldService.joinWorld(userId);
+  const members = await repo.getSharedProfileMembers(userId);
+  const sharedProfiles = [];
+
+  for (const member of members) {
+    if (!(await worldService.canInteract(userId, member.userId))) continue;
+
+    const anonymousId = await worldRepo.getOrCreateViewerAlias(
+      userId,
+      member.userId
+    );
+    const profile = await profileService.getPublicProfile(
+      member.userId,
+      userId
+    );
+
+    sharedProfiles.push({ anonymousId, profile });
+  }
+
+  return sharedProfiles;
+}
 async function cancelOutgoingRequest(userId, requestId) {
   await worldService.joinWorld(userId);
 
@@ -185,6 +207,7 @@ module.exports = {
   requestProfile,
   getIncomingRequests,
   getOutgoingRequests,
+  getSharedProfiles,
   cancelOutgoingRequest,
   respondToRequest,
   getConsentedProfile,

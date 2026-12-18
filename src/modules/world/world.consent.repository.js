@@ -36,6 +36,31 @@ async function getIncomingRequests(userId) {
   return result.rows;
 }
 
+async function getSharedProfileMembers(userId) {
+  const result = await query(
+    `SELECT DISTINCT wm.user_id AS "userId"
+     FROM world_profile_requests r
+     JOIN world_members wm
+       ON wm.user_id = CASE
+         WHEN r.requester_user_id = $1 THEN r.target_user_id
+         ELSE r.requester_user_id
+       END
+     JOIN users u ON u.id = wm.user_id AND u.status = 'active'
+     JOIN profiles p ON p.user_id = u.id
+     WHERE r.status = 'accepted'
+       AND (r.requester_user_id = $1 OR r.target_user_id = $1)
+       AND wm.user_id <> $1
+       AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18
+       AND NOT EXISTS (
+         SELECT 1 FROM blocks b
+         WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = wm.user_id)
+            OR (b.blocker_user_id = wm.user_id AND b.blocked_user_id = $1)
+       )
+     ORDER BY wm.user_id`,
+    [userId]
+  );
+  return result.rows;
+}
 async function getOutgoingRequests(userId) {
   const result = await query(
     `SELECT r.id AS "requestId",
@@ -215,6 +240,7 @@ module.exports = {
   getRequest,
   getIncomingRequests,
   getOutgoingRequests,
+  getSharedProfileMembers,
   cancelRequest,
   getPendingRequest,
   respondToRequest,

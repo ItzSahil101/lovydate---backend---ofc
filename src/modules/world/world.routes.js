@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
 const worldReportController = require('./world.report.controller');
 const worldController = require('./world.controller');
@@ -11,6 +11,11 @@ router.use(requireAuth);
 router.post('/profile-requests',
   rateLimiter({ action: 'world-profile-request', max: 10, windowSeconds: 60 }),
   consentController.requestProfile
+);
+router.get(
+  '/shared-profiles',
+  rateLimiter({ action: 'world-shared-profiles', max: 30, windowSeconds: 60 }),
+  consentController.getSharedProfiles
 );
 router.get('/profile-requests',
   rateLimiter({ action: 'world-profile-requests', max: 30, windowSeconds: 60 }),
