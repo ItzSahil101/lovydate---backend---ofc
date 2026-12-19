@@ -8,6 +8,7 @@ const { CACHE_KEYS, CACHE_TTL } = require('../../config/constants');
 const { authenticateAccessToken } = require('../../middleware/auth');
 const { UnauthorizedError } = require('../../shared/errors');
 const worldService = require('../../modules/world/world.service');
+const worldNotifications = require('../../modules/world/world.notifications.service');
 
 let ioInstance = null;
 let pubClient = null;
@@ -168,6 +169,10 @@ async function initSocketServer(httpServer) {
         const recipientIds = [...new Set(
           recipients.map((recipient) => recipient.data?.userId).filter(Boolean)
         )];
+
+        // Notify opted-in members who are not currently viewing World.
+        void worldNotifications.notifyWorldActivity(userId, recipientIds)
+          .catch((err) => console.warn('[World] Notification delivery failed:', err.message));
 
         const eligibleResult = recipientIds.length
           ? await query(

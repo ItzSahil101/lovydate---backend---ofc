@@ -28,6 +28,7 @@ before(async () => {
   await db.exec(migration("025_world_chat.sql"));
   await db.exec(migration("026_world_public_ids.sql"));
   await db.exec(migration("027_world_message_unsend.sql"));
+  await db.exec(migration("028_world_message_interactions.sql"));
 
   for (const [id, name, gender, dob, country] of [
     [alice, "Alice", "Woman", "2000-01-01", "NP"],

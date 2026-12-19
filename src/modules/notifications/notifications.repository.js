@@ -42,12 +42,12 @@ async function getNotifications(userId, limit = 40) {
       n.metadata,
       n.is_read AS "isRead",
       n.created_at AS "createdAt",
-      prof.display_name AS "senderName",
-      (
+      CASE WHEN n.type = 'world_message' THEN NULL ELSE prof.display_name END AS "senderName",
+      CASE WHEN n.type = 'world_message' THEN NULL ELSE (
         SELECT url FROM profile_photos
         WHERE user_id = n.sender_id
         ORDER BY display_order ASC LIMIT 1
-      ) AS "senderAvatar"
+      ) END AS "senderAvatar"
     FROM notifications n
     JOIN profiles prof ON prof.user_id = n.sender_id
     WHERE n.recipient_id = $1

@@ -2,12 +2,21 @@ const express = require('express');
 const router = express.Router();
 const worldReportController = require('./world.report.controller');
 const worldController = require('./world.controller');
+const worldNotificationsController = require('./world.notifications.controller');
 const consentController = require('./world.consent.controller');
 const { requireAuth } = require('../../middleware/auth');
 const { rateLimiter } = require('../../middleware/rateLimiter');
 
 router.use(requireAuth);
 
+router.get('/notification-settings',
+  rateLimiter({ action: 'world-notification-settings', max: 30, windowSeconds: 60 }),
+  worldNotificationsController.getSettings
+);
+router.put('/notification-settings',
+  rateLimiter({ action: 'world-notification-settings-update', max: 20, windowSeconds: 60 }),
+  worldNotificationsController.updateSettings
+);
 router.post('/profile-requests',
   rateLimiter({ action: 'world-profile-request', max: 10, windowSeconds: 60 }),
   consentController.requestProfile
