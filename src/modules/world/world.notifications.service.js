@@ -53,8 +53,12 @@ async function updateSettings(userId, { enabled, muteDuration }) {
   await query(
     `UPDATE world_notification_settings
      SET enabled = COALESCE($2::boolean, enabled),
-         muted_forever = CASE WHEN $3 THEN $4 ELSE muted_forever END,
-         muted_until = CASE WHEN $3 THEN $5::timestamptz ELSE muted_until END,
+         muted_forever = CASE WHEN $3 THEN $4
+                               WHEN $2 IS TRUE THEN FALSE
+                               ELSE muted_forever END,
+         muted_until = CASE WHEN $3 THEN $5::timestamptz
+                            WHEN $2 IS TRUE THEN NULL
+                            ELSE muted_until END,
          updated_at = NOW()
      WHERE user_id = $1`,
     [userId, enabled ?? null, updateMute, mutedForever, mutedUntil]

@@ -147,36 +147,46 @@ async function sendPushToUser(userId, { title, body, data = {} }) {
   try {
     await ensureUserDevicesTable();
     const res = await query(
-      `SELECT DISTINCT device_token FROM user_devices WHERE user_id = $1 AND device_token IS NOT NULL`,
+      `SELECT DISTINCT device_token FROM user_devices
+       WHERE user_id = $1 AND device_token IS NOT NULL`,
       [userId]
     );
-    if (res.rows.length === 0) return;
 
-    // Deduplicate tokens
     const tokens = [...new Set(res.rows.map((r) => r.device_token).filter(Boolean))];
-    if (tokens.length === 0) return;
+    if (tokens.length === 0) {
+      console.warn(`[FCM] No registered device token for user ${userId}`);
+      return { successCount: 0, failureCount: 0, noTokens: true };
+    }
 
     initFirebase();
-    if (firebaseApp || getApps().length > 0) {
-      const messaging = getMessaging(firebaseApp || getApps()[0]);
-      const message = {
-        tokens,
-        notification: {
-          title,
-          body,
-        },
-        data: Object.fromEntries(
-          Object.entries(data).map(([k, v]) => [k, String(v ?? '')])
-        ),
-      };
-      const response = await messaging.sendEachForMulticast(message);
-      console.log(`[FCM] Sent push notification to ${userId}: ${response.successCount} success, ${response.failureCount} failed`);
+    const app = firebaseApp || getApps()[0];
+    if (!app) {
+      console.error('[FCM] Firebase Admin is not initialized; push not sent.');
+      return { successCount: 0, failureCount: tokens.length, firebaseUnavailable: true };
     }
+
+    const messaging = getMessaging(app);
+    const response = await messaging.sendEachForMulticast({
+      tokens,
+      notification: { title, body },
+      data: Object.fromEntries(
+        Object.entries(data).map(([k, v]) => [k, String(v ?? '')])
+      ),
+    });
+
+    console.log(
+      `[FCM] User ${userId}: ${response.successCount} delivered, ${response.failureCount} failed`
+    );
+
+    return {
+      successCount: response.successCount,
+      failureCount: response.failureCount,
+    };
   } catch (err) {
-    console.warn(`[FCM] Push send error for user ${userId}:`, err.message);
+    console.error(`[FCM] Push send error for user ${userId}:`, err.message);
+    throw err;
   }
 }
-
 async function broadcastPushNotification({ title, body, data = {}, userIds = null }) {
   let sent = 0;
   let failed = 0;
