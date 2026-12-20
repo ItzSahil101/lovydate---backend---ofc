@@ -83,6 +83,14 @@ async function getRecentMessages(userId) {
        m.created_at AS "createdAt",
        wm.anonymous_id AS "anonymousId",
        wm.public_id AS "publicId",
+       p.display_name AS "displayName",
+       (
+         SELECT pp.url
+         FROM profile_photos pp
+         WHERE pp.user_id = m.user_id
+         ORDER BY pp.is_primary DESC, pp.display_order ASC
+         LIMIT 1
+       ) AS "profilePhotoUrl",
        CASE
          WHEN LOWER(TRIM(p.gender)) IN ('male', 'man', 'men') THEN 'Male'
          WHEN LOWER(TRIM(p.gender)) IN ('female', 'woman', 'women') THEN 'Woman'

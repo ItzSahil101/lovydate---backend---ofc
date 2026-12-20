@@ -62,6 +62,8 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
     createdAt: message.createdAt,
     anonymousId: message.anonymousId,
     publicId: await worldRepo.getOrCreateViewerAlias(recipientId, senderId),
+    displayName: message.displayName || '',
+    profilePhotoUrl: message.profilePhotoUrl || null,
     ageRange: message.ageRange ?? message.hints?.ageRange ?? '',
     isMine: String(senderId) === String(recipientId),
     gender: message.gender ?? message.hints?.gender ?? null,
