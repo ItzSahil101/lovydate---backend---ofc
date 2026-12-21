@@ -173,16 +173,37 @@ async function getReplyTarget(userId, messageId) {
 }
 async function createMessage(userId, content, replyToMessageId = null) {
   const result = await query(
-    `INSERT INTO world_messages (user_id, content, reply_to_message_id)
-     VALUES ($1, $2, $3)
-     RETURNING id, user_id AS "userId", content,
-               reply_to_message_id AS "replyToMessageId",
-               created_at AS "createdAt"`,
+    `WITH inserted AS (
+       INSERT INTO world_messages (user_id, content, reply_to_message_id)
+       VALUES ($1, $2, $3)
+       RETURNING id, user_id, content, reply_to_message_id, created_at
+     )
+     SELECT
+       i.id,
+       i.user_id AS "userId",
+       i.content,
+       i.reply_to_message_id AS "replyToMessageId",
+       i.created_at AS "createdAt",
+       p.display_name AS "displayName",
+       (
+         SELECT pp.url
+         FROM profile_photos pp
+         WHERE pp.user_id = i.user_id
+         ORDER BY pp.is_primary DESC, pp.display_order ASC
+         LIMIT 1
+       ) AS "profilePhotoUrl",
+       CASE
+         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 25 THEN '18-24'
+         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 35 THEN '25-34'
+         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 45 THEN '35-44'
+         ELSE '45+'
+       END AS "ageRange"
+     FROM inserted i
+     JOIN profiles p ON p.user_id = i.user_id`,
     [userId, content, replyToMessageId]
   );
   return result.rows[0];
 }
-
 async function reactToMessage(userId, messageId, emoji) {
   if (!emoji) {
     await query(
