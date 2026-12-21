@@ -41,31 +41,19 @@ async function requestProfile(userId, anonymousId) {
     throw new NotFoundError('World member not found.', 'WORLD_MEMBER_NOT_FOUND');
   }
 
-  const relationshipStatus = await repo.getRelationshipStatus(
-    userId,
-    target.userId
-  );
-
-  if (relationshipStatus === 'accepted') {
-    return { requestId: null, status: 'accepted' };
-  }
-
-  if (relationshipStatus === 'received') {
-    return { requestId: null, status: 'received' };
-  }
-
   const result = await repo.createRequest(userId, target.userId);
-  if (result.rows[0]) {
+  const request = result.rows[0];
+
+  if (result.created) {
     emitToUser(target.userId, 'world:profile-request-received', {
-      requestId: result.rows[0].id,
+      requestId: request.id,
     });
-    return { requestId: result.rows[0].id, status: result.rows[0].status };
   }
 
-  const existing = await repo.getRequest(userId, target.userId);
-  if (existing) return { requestId: existing.id, status: existing.status };
-  throw new BadRequestError('Could not create profile request.');
-}
+  return {
+    requestId: request.id,
+    status: request.status === 'pending' ? 'sent' : request.status,
+  };}
 
 async function getIncomingRequests(userId) {
   await worldService.joinWorld(userId);
@@ -90,15 +78,16 @@ async function getOutgoingRequests(userId) {
   const requests = await repo.getOutgoingRequests(userId);
 
   return Promise.all(requests.map(async (request) => {
-    const publicId = await worldRepo.getOrCreateViewerAlias(
-      userId,
-      request.targetId
-    );
+    const [publicId, profile] = await Promise.all([
+      worldRepo.getOrCreateViewerAlias(userId, request.targetId),
+      profileService.getPublicProfile(request.targetId, userId),
+    ]);
 
     return {
       requestId: request.requestId,
       publicId,
       requestedAt: request.requestedAt,
+      profile,
     };
   }));
 }
@@ -170,8 +159,8 @@ async function respondToRequest(userId, requestId, action) {
 
   if (action === 'accept') {
     const event = {
-      requestId: result.id,
-      status: result.status,
+      requestId: request.id,
+      status: request.status === 'pending' ? 'sent' : request.status,
     };
     emitToUser(pending.requesterId, 'world:profile-request-accepted', event);
     emitToUser(userId, 'world:profile-request-accepted', event);

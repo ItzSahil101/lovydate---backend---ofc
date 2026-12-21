@@ -1,15 +1,71 @@
 const { query, withTransaction } = require('../../infrastructure/database/pool');
 
 async function createRequest(requesterId, targetId) {
-  return query(
-    `INSERT INTO world_profile_requests (requester_user_id, target_user_id)
-     VALUES ($1, $2)
-     ON CONFLICT (requester_user_id, target_user_id)
-     DO UPDATE SET status = 'pending', requested_at = NOW(), responded_at = NULL
-     WHERE world_profile_requests.status = 'rejected'
-     RETURNING id, status`,
-    [requesterId, targetId]
-  );
+  return withTransaction(async (client) => {
+    await client.query(
+      `SELECT pg_advisory_xact_lock(
+         hashtext(LEAST($1::text, $2::text)),
+         hashtext(GREATEST($1::text, $2::text))
+       )`,
+      [requesterId, targetId]
+    );
+
+    const accepted = await client.query(
+      `SELECT id FROM world_profile_requests
+       WHERE status = 'accepted'
+         AND (
+           (requester_user_id = $1 AND target_user_id = $2)
+           OR (requester_user_id = $2 AND target_user_id = $1)
+         )
+       LIMIT 1`,
+      [requesterId, targetId]
+    );
+    if (accepted.rows[0]) {
+      return { rows: [{ id: null, status: 'accepted' }], created: false };
+    }
+
+    const received = await client.query(
+      `SELECT id FROM world_profile_requests
+       WHERE requester_user_id = $2
+         AND target_user_id = $1
+         AND status = 'pending'
+       LIMIT 1`,
+      [requesterId, targetId]
+    );
+    if (received.rows[0]) {
+      return { rows: [{ id: null, status: 'received' }], created: false };
+    }
+
+    const sent = await client.query(
+      `SELECT id FROM world_profile_requests
+       WHERE requester_user_id = $1
+         AND target_user_id = $2
+         AND status = 'pending'
+       LIMIT 1`,
+      [requesterId, targetId]
+    );
+    if (sent.rows[0]) {
+      return { rows: [{ id: sent.rows[0].id, status: 'pending' }], created: false };
+    }
+
+    const inserted = await client.query(
+      `INSERT INTO world_profile_requests (requester_user_id, target_user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (requester_user_id, target_user_id)
+       DO UPDATE SET status = 'pending',
+                     requested_at = NOW(),
+                     responded_at = NULL
+       WHERE world_profile_requests.status = 'rejected'
+       RETURNING id, status`,
+      [requesterId, targetId]
+    );
+
+    if (!inserted.rows[0]) {
+      throw new Error('Could not create profile request.');
+    }
+
+    return { rows: inserted.rows, created: true };
+  });
 }
 
 async function getRequest(requesterId, targetId) {
