@@ -14,12 +14,7 @@ const TTL_FEED = 60;
 // bust every user's cached feed. We use a key pattern rather than tracking
 // individual user keys.
 async function _invalidateFeed(userId) {
-  await Promise.all([
-    // Bust this user's personal feed keys (all limit variants)
-    cacheDelPattern(`feed:${userId}:*`),
-    // Also bust the global feed cache
-    cacheDelPattern('feed:global:*'),
-  ]);
+  await cacheDelPattern("feed:*");
 }
 
 // ── Public service methods ────────────────────────────────────────────────
@@ -39,6 +34,47 @@ async function getFeed(userId, limit = 15, page = 1) {
       };
     },
   );
+}
+
+async function createPoll(userId, data = {}) {
+  await assertNoRestriction(userId, FEED_POSTING_DISABLED);
+
+  const question = typeof data.question === "string" ? data.question.trim() : "";
+  const options = Array.isArray(data.options)
+    ? data.options.map((option) => typeof option === "string" ? option.trim() : "")
+    : [];
+
+  if (!question || question.length > 300) {
+    throw new BadRequestError("Poll question is required and must be 300 characters or fewer");
+  }
+  if (options.length < 2 || options.length > 4) {
+    throw new BadRequestError("A poll must have between 2 and 4 options");
+  }
+  if (options.some((option) => !option || option.length > 100)) {
+    throw new BadRequestError("Each poll option must be 1–100 characters");
+  }
+
+  const normalized = options.map((option) => option.toLocaleLowerCase());
+  if (new Set(normalized).size !== normalized.length) {
+    throw new BadRequestError("Poll options must be unique");
+  }
+
+  const post = await feedRepo.createPoll(userId, { question, options });
+  await _invalidateFeed(userId);
+  return post;
+}
+
+async function voteOnPoll(userId, postId, optionId) {
+  await assertNoRestriction(userId, FEED_POSTING_DISABLED);
+
+  if (typeof optionId !== "string" || !optionId.trim()) {
+    throw new BadRequestError("A poll option is required");
+  }
+
+  const result = await feedRepo.voteOnPoll(userId, postId, optionId);
+  // Poll totals are viewer-specific and change for every viewer after a vote.
+  await cacheDelPattern("feed:*");
+  return result;
 }
 
 async function createPost(userId, data) {
@@ -97,6 +133,8 @@ async function deleteComment(userId, postId, commentId) {
 module.exports = {
   getFeed,
   createPost,
+  createPoll,
+  voteOnPoll,
   updatePost,
   deletePost,
   reportPost,

@@ -15,6 +15,8 @@ router.get(
   feedController.getFeed
 );
 router.post('/', feedController.createPost);
+router.post('/polls', feedController.createPoll);
+router.post('/:postId/vote', feedController.voteOnPoll);
 router.put('/:postId', feedController.updatePost);
 router.patch('/:postId', feedController.updatePost);
 router.delete('/:postId', feedController.deletePost);

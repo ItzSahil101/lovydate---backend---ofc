@@ -27,6 +27,28 @@ async function createPost(req, res, next) {
   }
 }
 
+async function createPoll(req, res, next) {
+  try {
+    const poll = await feedService.createPoll(req.user.userId, req.body);
+    return success(res, poll, 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function voteOnPoll(req, res, next) {
+  try {
+    const result = await feedService.voteOnPoll(
+      req.user.userId,
+      req.params.postId,
+      req.body.optionId,
+    );
+    return success(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function updatePost(req, res, next) {
   try {
     const post = await feedService.updatePost(req.user.userId, req.params.postId, req.body);
@@ -98,6 +120,8 @@ async function deleteComment(req, res, next) {
 module.exports = {
   getFeed,
   createPost,
+  createPoll,
+  voteOnPoll,
   updatePost,
   deletePost,
   reportPost,

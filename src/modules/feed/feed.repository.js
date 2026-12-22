@@ -6,8 +6,81 @@ const {
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
+  BadRequestError,
+  ConflictError,
 } = require("../../shared/errors");
 const notificationService = require("../notifications/notifications.service");
+
+async function getPollData(postIds, userId) {
+  if (!Array.isArray(postIds) || postIds.length === 0) return {};
+
+  const result = await query(
+    `SELECT
+       fp.post_id AS "pollId",
+       o.id AS "optionId",
+       o.option_text AS "text",
+       o.display_order AS "displayOrder",
+       COUNT(v.user_id)::int AS "voteCount",
+       EXISTS (
+         SELECT 1 FROM feed_poll_votes viewer_vote
+         WHERE viewer_vote.poll_id = fp.post_id
+           AND viewer_vote.user_id = $2
+       ) AS "hasVoted",
+       (
+         SELECT viewer_vote.option_id
+         FROM feed_poll_votes viewer_vote
+         WHERE viewer_vote.poll_id = fp.post_id
+           AND viewer_vote.user_id = $2
+         LIMIT 1
+       ) AS "selectedOptionId"
+     FROM feed_polls fp
+     JOIN feed_poll_options o ON o.poll_id = fp.post_id
+     LEFT JOIN feed_poll_votes v
+       ON v.poll_id = fp.post_id AND v.option_id = o.id
+     WHERE fp.post_id = ANY($1::uuid[])
+     GROUP BY fp.post_id, o.id, o.option_text, o.display_order
+     ORDER BY fp.post_id, o.display_order`,
+    [postIds, userId],
+  );
+
+  const polls = {};
+
+  for (const row of result.rows) {
+    if (!polls[row.pollId]) {
+      polls[row.pollId] = {
+        hasVoted: row.hasVoted,
+        selectedOptionId: row.selectedOptionId,
+        totalVotes: 0,
+        options: [],
+      };
+    }
+
+    polls[row.pollId].totalVotes += row.voteCount;
+    polls[row.pollId].options.push({
+      id: row.optionId,
+      text: row.text,
+      voteCount: row.voteCount,
+    });
+  }
+
+  for (const poll of Object.values(polls)) {
+    if (poll.hasVoted) {
+      poll.options = poll.options.map((option) => ({
+        ...option,
+        percentage: poll.totalVotes === 0
+          ? 0
+          : Math.round((option.voteCount / poll.totalVotes) * 1000) / 10,
+      }));
+    } else {
+      // Do not expose counts, percentages, or totals before this viewer votes.
+      poll.options = poll.options.map(({ id, text }) => ({ id, text }));
+      delete poll.totalVotes;
+      delete poll.selectedOptionId;
+    }
+  }
+
+  return polls;
+}
 
 async function getFeedPosts(userId, limit = 15, page = 1) {
   const offset = (page - 1) * limit;
@@ -133,10 +206,119 @@ OFFSET $3
     photosMap[ph.postId].push(ph.url);
   });
 
+  const pollMap = await getPollData(postIds, userId);
+
   return posts.map((post) => ({
     ...post,
     photos: photosMap[post.id] || [],
+    ...(pollMap[post.id] ? { poll: pollMap[post.id] } : {}),
   }));
+}
+
+async function createPoll(userId, { question, options }) {
+  const post = await withTransaction(async (client) => {
+    const postRes = await client.query(
+      `INSERT INTO posts
+         (user_id, content, location_name, is_edited, created_at, updated_at)
+       VALUES ($1, $2, NULL, FALSE, NOW(), NOW())
+       RETURNING id, user_id AS "userId", content,
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [userId, question],
+    );
+
+    const inserted = postRes.rows[0];
+
+    await client.query(
+      `INSERT INTO feed_polls (post_id) VALUES ($1)`,
+      [inserted.id],
+    );
+
+    const insertedOptions = [];
+    for (let i = 0; i < options.length; i++) {
+      const optionRes = await client.query(
+        `INSERT INTO feed_poll_options (poll_id, option_text, display_order)
+         VALUES ($1, $2, $3)
+         RETURNING id, option_text AS text, display_order AS "displayOrder"`,
+        [inserted.id, options[i], i],
+      );
+      insertedOptions.push(optionRes.rows[0]);
+    }
+
+    const userProf = await client.query(
+      `SELECT
+         prof.display_name AS "authorName",
+         NULLIF(BTRIM(ul.city), '') AS "authorCity"
+       FROM profiles prof
+       LEFT JOIN user_locations ul ON ul.user_id = prof.user_id
+       WHERE prof.user_id = $1`,
+      [userId],
+    );
+
+    const userPhoto = await client.query(
+      `SELECT url FROM profile_photos
+       WHERE user_id = $1
+       ORDER BY display_order ASC
+       LIMIT 1`,
+      [userId],
+    );
+    return {
+      ...inserted,
+      authorName: userProf.rows[0]?.authorName || "Me",
+      authorCity: userProf.rows[0]?.authorCity || null,
+      authorAvatar: userPhoto.rows[0]?.url || "",
+      isVerified: true,
+      photos: [],
+      likesCount: 0,
+      commentsCount: 0,
+      isLiked: false,
+      poll: {
+        hasVoted: false,
+        options: insertedOptions.map((option) => ({
+          id: option.id,
+          text: option.text,
+        })),
+      },
+    };
+  });
+
+  return post;
+}
+
+async function voteOnPoll(userId, postId, optionId) {
+  await assertCanInteractWithPost(userId, postId);
+
+  const pollCheck = await query(
+    `SELECT 1 FROM feed_polls WHERE post_id = $1`,
+    [postId],
+  );
+
+  if (pollCheck.rows.length === 0) {
+    throw new NotFoundError("Poll not found");
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO feed_poll_votes (poll_id, user_id, option_id)
+         VALUES ($1, $2, $3)`,
+        [postId, userId, optionId],
+      );
+    });
+  } catch (err) {
+    if (err.code === "23505") {
+      throw new ConflictError("You have already voted in this poll", "POLL_ALREADY_VOTED");
+    }
+    if (err.code === "23503") {
+      throw new BadRequestError("Invalid poll option", "INVALID_POLL_OPTION");
+    }
+    throw err;
+  }
+
+  const pollMap = await getPollData([postId], userId);
+  return {
+    postId,
+    poll: pollMap[postId],
+  };
 }
 
 async function createPost(
@@ -218,6 +400,14 @@ async function updatePost(
   }
   if (check.rows[0].user_id !== userId) {
     throw new UnauthorizedError("You can only edit your own posts");
+  }
+
+  const pollCheck = await query(
+    `SELECT 1 FROM feed_polls WHERE post_id = $1`,
+    [postId],
+  );
+  if (pollCheck.rows.length > 0) {
+    throw new BadRequestError("Polls cannot be edited");
   }
 
   const updated = await withTransaction(async (client) => {
@@ -557,6 +747,8 @@ async function deletePostComment(userId, postId, commentId) {
 module.exports = {
   getFeedPosts,
   createPost,
+  createPoll,
+  voteOnPoll,
   updatePost,
   deletePost,
   reportPost,
