@@ -208,11 +208,8 @@ async function initSocketServer(httpServer) {
             continue;
           }
           if (!blockedIds.has(recipientId)) {
-            const recipientMessage = await worldService.prepareMessageForRecipient(
-              message,
-              userId,
-              recipientId
-            );
+            const recipientMessage =
+              await worldService.prepareLiveMessageForRecipient(message, recipientId);
             recipient.emit('world:new-message', recipientMessage);
           }
         }

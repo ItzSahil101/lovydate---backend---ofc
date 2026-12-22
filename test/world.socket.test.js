@@ -83,6 +83,7 @@ stub('../src/middleware/auth', { authenticateAccessToken: async () => ({ userId:
 stub('../src/shared/errors', { UnauthorizedError: class UnauthorizedError extends Error {} });
 stub('../src/modules/world/world.service', {
   joinWorld: async () => ({ anonymousId: 'World-abcdef1234', ageGroup: 'adult' }),
+  prepareLiveMessageForRecipient: async (message) => ({ ...message, isConsented: false }),
   sendMessage: async (userId, content) => {
     messageCalls++;
     return { id: `message-${messageCalls}`, anonymousId: 'World-abcdef1234', content };

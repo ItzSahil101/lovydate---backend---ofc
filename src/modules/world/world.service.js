@@ -146,6 +146,32 @@ async function prepareMessageForRecipient(
 
   return result;
 }
+async function prepareLiveMessageForRecipient(message, recipientId) {
+  const senderId = message.userId;
+  const recipientKey = String(recipientId);
+  const senderKey = String(senderId);
+
+  const aliasIds = [...new Set([
+    senderKey,
+    ...(message.replyUserId ? [String(message.replyUserId)] : []),
+  ])].filter((id) => id !== recipientKey);
+
+  const senderIds = senderKey === recipientKey ? [] : [senderKey];
+
+  const [aliases, relationshipStatuses] = await Promise.all([
+    worldRepo.getOrCreateViewerAliases(recipientId, aliasIds),
+    consentRepo.getRelationshipStatuses(recipientId, senderIds),
+  ]);
+
+  return prepareMessageForRecipient(
+    message,
+    senderId,
+    recipientId,
+    aliases,
+    relationshipStatuses,
+    new Map()
+  );
+}
 async function getMessages(userId) {
   await getWorldMember(userId);
 
@@ -333,6 +359,7 @@ module.exports = {
   getMessageReactionsForRecipient,
   deleteMessageForMe,
   unsendMessage,
+  prepareLiveMessageForRecipient,
   prepareMessageForRecipient,
   canInteract,
 };
