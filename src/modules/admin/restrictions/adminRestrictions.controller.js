@@ -102,8 +102,27 @@ async function updateWorldSettings(req, res, next) {
     next(err);
   }
 }
+
+async function getWorldFeed(req, res, next) {
+  try {
+    const data = await restrictionsService.getWorldFeed(req.query.limit);
+    res.status(200).json({ data });
+  } catch (err) { next(err); }
+}
+
+async function sendWorldAnnouncement(req, res, next) {
+  try {
+    const data = await restrictionsService.sendWorldAnnouncement({
+      content: req.body?.content,
+      admin: req.admin,
+    });
+    res.status(201).json({ data });
+  } catch (err) { next(err); }
+}
 module.exports = {
   getWorldSettings,
+  getWorldFeed,
+  sendWorldAnnouncement,
   updateWorldSettings,
   listRestrictions,
   warnWorldUser,

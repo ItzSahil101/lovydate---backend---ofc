@@ -6,6 +6,9 @@ const router = express.Router();
 
 router.use(requireAdminAuth);
 
+router.get('/world/feed', requirePermission('users.read'), controller.getWorldFeed);
+router.post('/world/announcements', requirePermission('users.suspend'), controller.sendWorldAnnouncement);
+
 router.delete(
   '/world/message/:messageId',
   requirePermission('users.suspend'),
@@ -42,6 +45,7 @@ router.post(
   requirePermission('users.suspend'),
   controller.banWorldUser
 );
+
 
 router.delete(
   '/world/:userId',

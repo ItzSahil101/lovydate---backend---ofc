@@ -391,6 +391,55 @@ async function getLastWorldMessageAt(userId) {
   );
   return result.rows[0]?.createdAt || null;
 }
+
+async function getAdminWorldFeed(limit = 100) {
+  const pageLimit = Math.min(Math.max(Number(limit) || 100, 1), 200);
+  const result = await query(
+    `SELECT *
+     FROM (
+       SELECT m.id, m.user_id AS "userId", m.content, m.is_unsent AS "isUnsent",
+              wm.anonymous_id AS "anonymousId",
+              m.created_at AS "createdAt",
+              'user'::text AS "messageType"
+       FROM world_messages m
+       JOIN world_members wm ON wm.user_id = m.user_id
+
+       UNION ALL
+
+       SELECT s.id, NULL::uuid AS "userId", s.content, FALSE AS "isUnsent",
+              'LovyDate'::text AS "anonymousId",
+              s.created_at AS "createdAt",
+              'system'::text AS "messageType"
+       FROM world_system_messages s
+     ) feed
+     ORDER BY "createdAt" DESC
+     LIMIT $1`,
+    [pageLimit]
+  );
+
+  return result.rows.reverse();
+}
+
+async function createWorldSystemMessage(content, adminId) {
+  const result = await query(
+    `INSERT INTO world_system_messages (content, admin_id)
+     VALUES ($1, $2)
+     RETURNING id, content, created_at AS "createdAt"`,
+    [content, adminId]
+  );
+  return result.rows[0];
+}
+
+async function getRecentSystemMessages(limit = 150) {
+  const result = await query(
+    `SELECT id, content, created_at AS "createdAt"
+     FROM world_system_messages
+     ORDER BY created_at DESC
+     LIMIT $1`,
+    [Math.min(Number(limit) || 150, 150)]
+  );
+  return result.rows.reverse();
+}
 module.exports = {
   getWorldChatSettings,
   getLastWorldMessageAt,
@@ -401,6 +450,9 @@ module.exports = {
   getMember,
   getOrCreateViewerAlias,
   getRecentMessages,
+  getAdminWorldFeed,
+  getRecentSystemMessages,
+  createWorldSystemMessage,
   createMessage,
   getReplyTarget,
   reactToMessage,

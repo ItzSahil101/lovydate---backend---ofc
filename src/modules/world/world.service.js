@@ -131,11 +131,43 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
 
 async function getMessages(userId) {
   await getWorldMember(userId);
-  const messages = await worldRepo.getRecentMessages(userId);
+
+  const [messages, systemMessages] = await Promise.all([
+    worldRepo.getRecentMessages(userId),
+    worldRepo.getRecentSystemMessages(150),
+  ]);
+
   const prepared = await Promise.all(messages.map((message) =>
     prepareMessageForRecipient(message, message.userId, userId)
   ));
-  return { messages: prepared, limit: 150 };
+
+  const officialMessages = systemMessages.map((message) => ({
+    id: message.id,
+    senderId: null,
+    content: message.content,
+    isUnsent: false,
+    createdAt: message.createdAt,
+    anonymousId: 'LovyDate',
+    publicId: 'LovyDate',
+    displayName: 'LovyDate',
+    profilePhotoUrl: null,
+    ageRange: '',
+    isMine: false,
+    gender: null,
+    countryCode: null,
+    reactions: [],
+    replyTo: null,
+    isConsented: false,
+    profile: null,
+    isSystem: true,
+    messageType: 'system',
+  }));
+
+  const combined = [...prepared, ...officialMessages]
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+    .slice(-150);
+
+  return { messages: combined, limit: 150 };
 }
 
 async function sendMessage(userId, rawContent, rawReplyToMessageId = null) {

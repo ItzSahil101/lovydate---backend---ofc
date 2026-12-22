@@ -196,8 +196,58 @@ async function updateWorldSettings({ lockdownEnabled, slowModeSeconds, reason, a
 
   return settings;
 }
+
+async function getWorldFeed(limit) {
+  return require('../../world/world.repository').getAdminWorldFeed(limit);
+}
+
+async function sendWorldAnnouncement({ content, admin }) {
+  if (typeof content !== 'string' || !content.trim() || content.trim().length > 500) {
+    throw new BadRequestError('Announcement must contain 1 to 500 characters.');
+  }
+
+  const message = await require('../../world/world.repository')
+    .createWorldSystemMessage(content.trim(), admin.id);
+
+  await auditService.logAudit({
+    adminId: admin.id,
+    adminEmail: admin.email,
+    action: 'WORLD_ANNOUNCEMENT_SENT',
+    targetType: 'world_chat',
+    targetId: message.id,
+    reason: 'Official LovyDate World announcement',
+    details: { content: message.content },
+    ipAddress: admin.ip,
+  });
+
+  const io = socketServer.getIO();
+  if (io) io.to('world:global').emit('world:new-message', {
+    id: message.id,
+    senderId: null,
+    userId: null,
+    content: message.content,
+    isUnsent: false,
+    createdAt: message.createdAt,
+    anonymousId: 'LovyDate',
+    publicId: null,
+    displayName: 'LovyDate',
+    profilePhotoUrl: null,
+    ageRange: null,
+    isMine: false,
+    isSystem: true,
+    messageType: 'system',
+    reactions: [],
+    replyTo: null,
+    isConsented: false,
+    profile: null,
+  });
+
+  return message;
+}
 module.exports = {
   getWorldSettings,
+  getWorldFeed,
+  sendWorldAnnouncement,
   updateWorldSettings,
   listRestrictions,
   warnWorldUser,
