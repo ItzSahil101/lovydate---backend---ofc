@@ -451,7 +451,8 @@ async function getAdminWorldFeed(limit = 100) {
        UNION ALL
 
        SELECT s.id, NULL::uuid AS "userId", s.content, FALSE AS "isUnsent",
-              'LovyDate'::text AS "anonymousId",
+              'LovyDate'::text AS "userName",
+              NULL::text AS "userPhoto",
               s.created_at AS "createdAt",
               'system'::text AS "messageType"
        FROM world_system_messages s
