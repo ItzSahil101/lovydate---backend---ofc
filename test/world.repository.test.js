@@ -12,7 +12,12 @@ require.cache[poolPath] = {
   id: poolPath,
   filename: poolPath,
   loaded: true,
-  exports: { query },
+  exports: {
+    query,
+    withTransaction: (callback) => db.transaction((tx) => callback({
+      query: (sql, params = []) => tx.query(sql, params),
+    })),
+  },
 };
 
 const repo = require("../src/modules/world/world.repository");

@@ -92,6 +92,45 @@ async function getOrCreateViewerAlias(viewerId, memberId) {
   }
 }
 
+async function getOrCreateViewerAliases(viewerId, memberIds) {
+  const ids = [...new Set((memberIds || []).map(String))]
+    .filter((id) => id !== String(viewerId));
+
+  if (ids.length === 0) return new Map();
+
+  let pending = ids;
+
+  for (let attempt = 0; attempt < 5 && pending.length > 0; attempt++) {
+    const aliases = pending.map(() => crypto.randomBytes(3).toString('hex'));
+
+    await query(
+      `INSERT INTO world_viewer_aliases
+         (viewer_user_id, member_user_id, alias)
+       SELECT $1, input.member_id, input.alias
+       FROM unnest($2::uuid[], $3::text[]) AS input(member_id, alias)
+       ON CONFLICT DO NOTHING`,
+      [viewerId, pending, aliases]
+    );
+
+    const result = await query(
+      `SELECT member_user_id AS "memberId", alias
+       FROM world_viewer_aliases
+       WHERE viewer_user_id = $1
+         AND member_user_id = ANY($2::uuid[])`,
+      [viewerId, ids]
+    );
+
+    const found = new Map(
+      result.rows.map((row) => [String(row.memberId), row.alias])
+    );
+
+    pending = ids.filter((id) => !found.has(id));
+
+    if (pending.length === 0) return found;
+  }
+
+  throw new Error('Could not create all World viewer aliases.');
+}
 async function getMember(userId) {
   const result = await query(
     `SELECT anonymous_id AS "anonymousId",
@@ -454,6 +493,7 @@ module.exports = {
   ensureMember,
   getMember,
   getOrCreateViewerAlias,
+  getOrCreateViewerAliases,
   getRecentMessages,
   getAdminWorldFeed,
   getRecentSystemMessages,

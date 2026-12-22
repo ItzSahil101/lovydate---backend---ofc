@@ -12,6 +12,10 @@ const state = {
 const worldRepo = {
   getUserEligibility: async () => state.eligibility,
   ensureMember: async () => state.member,
+  getActiveWorldRestriction: async () => null,
+  getWorldChatSettings: async () => ({ enabled: true, slowModeSeconds: 0 }),
+  getOrCreateViewerAliases: async () => new Map(),
+  getRecentSystemMessages: async () => [],
   getOrCreateViewerAlias: async (viewerId, memberId) => "a1b2c3",
   getRecentMessages: async () => state.messages,
   createMessage: async (userId, content) => {
@@ -31,7 +35,7 @@ function stub(relativePath, exports) {
 
 stub("../src/modules/world/world.repository", worldRepo);
 stub("../src/modules/profiles/profile.repository", profileRepo);
-stub("../src/modules/world/world.consent.repository", { hasConsent: async () => false, getRelationshipStatus: async () => null });
+stub("../src/modules/world/world.consent.repository", { hasConsent: async () => false, getRelationshipStatus: async () => null, getRelationshipStatuses: async () => new Map() });
 
 const service = require("../src/modules/world/world.service");
 

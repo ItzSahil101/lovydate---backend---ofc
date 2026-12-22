@@ -282,6 +282,45 @@ async function getRelationshipStatus(viewerId, memberId) {
   );
   return result.rows[0].status;
 }
+async function getRelationshipStatuses(viewerId, memberIds) {
+  const ids = [...new Set((memberIds || []).map(String))]
+    .filter((id) => id !== String(viewerId));
+
+  if (ids.length === 0) return new Map();
+
+  const result = await query(
+    `SELECT ids.member_id AS "memberId",
+       CASE
+         WHEN EXISTS (
+           SELECT 1 FROM world_profile_requests
+           WHERE status = 'accepted'
+             AND (
+               (requester_user_id = $1 AND target_user_id = ids.member_id)
+               OR (requester_user_id = ids.member_id AND target_user_id = $1)
+             )
+         ) THEN 'accepted'
+         WHEN EXISTS (
+           SELECT 1 FROM world_profile_requests
+           WHERE requester_user_id = ids.member_id
+             AND target_user_id = $1
+             AND status = 'pending'
+         ) THEN 'received'
+         WHEN EXISTS (
+           SELECT 1 FROM world_profile_requests
+           WHERE requester_user_id = $1
+             AND target_user_id = ids.member_id
+             AND status = 'pending'
+         ) THEN 'sent'
+         ELSE 'none'
+       END AS status
+     FROM unnest($2::uuid[]) AS ids(member_id)`,
+    [viewerId, ids]
+  );
+
+  return new Map(
+    result.rows.map((row) => [String(row.memberId), row.status])
+  );
+}
 async function getUserByAnonymousId(anonymousId) {
   const result = await query(
     `SELECT user_id AS "userId"
@@ -302,5 +341,6 @@ module.exports = {
   respondToRequest,
   hasConsent,
   getRelationshipStatus,
+  getRelationshipStatuses,
   getUserByAnonymousId,
 };

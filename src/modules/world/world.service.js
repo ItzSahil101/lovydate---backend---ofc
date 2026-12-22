@@ -79,7 +79,17 @@ async function joinWorld(userId) {
   };
 }
 
-async function prepareMessageForRecipient(message, senderId, recipientId) {
+async function prepareMessageForRecipient(
+  message,
+  senderId,
+  recipientId,
+  aliases,
+  relationshipStatuses,
+  profileCache
+) {
+  const senderKey = String(senderId);
+  const recipientKey = String(recipientId);
+
   const result = {
     id: message.id,
     senderId,
@@ -87,11 +97,11 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
     isUnsent: message.isUnsent === true,
     createdAt: message.createdAt,
     anonymousId: message.anonymousId,
-    publicId: await worldRepo.getOrCreateViewerAlias(recipientId, senderId),
+    publicId: aliases.get(senderKey) || null,
     displayName: message.displayName || '',
     profilePhotoUrl: message.profilePhotoUrl || null,
     ageRange: message.ageRange ?? message.hints?.ageRange ?? '',
-    isMine: String(senderId) === String(recipientId),
+    isMine: senderKey === recipientKey,
     gender: message.gender ?? message.hints?.gender ?? null,
     countryCode: message.countryCode ?? message.hints?.countryCode ?? null,
     reactions: message.reactions || [],
@@ -103,32 +113,39 @@ async function prepareMessageForRecipient(message, senderId, recipientId) {
   if (message.replyId && message.replyUserId) {
     result.replyTo = {
       id: message.replyId,
-      content: message.replyIsUnsent ? 'This message was unsent' : message.replyContent,
+      content: message.replyIsUnsent
+        ? 'This message was unsent'
+        : message.replyContent,
       isUnsent: message.replyIsUnsent === true,
-      publicId: await worldRepo.getOrCreateViewerAlias(recipientId, message.replyUserId),
+      publicId: aliases.get(String(message.replyUserId)) || null,
     };
   }
 
-  if (String(senderId) === String(recipientId)) return result;
+  if (senderKey === recipientKey) return result;
 
-  const relationshipStatus = await consentRepo.getRelationshipStatus(recipientId, senderId);
+  const relationshipStatus = relationshipStatuses.get(senderKey) || 'none';
   result.requestStatus = relationshipStatus;
 
-  if (relationshipStatus !== 'accepted' ||
-      await profileRepo.areUsersBlocked(senderId, recipientId)) {
-    return result;
+  if (relationshipStatus !== 'accepted') return result;
+
+  let profilePromise = profileCache.get(senderKey);
+
+  if (!profilePromise) {
+    profilePromise = profileService.getPublicProfile(senderId, recipientId);
+    profileCache.set(senderKey, profilePromise);
   }
 
-  const profile = await profileService.getPublicProfile(senderId, recipientId);
+  const profile = await profilePromise;
+
   result.isConsented = true;
   result.profile = {
     id: profile.id,
     displayName: profile.displayName,
     photos: profile.photos || [],
   };
+
   return result;
 }
-
 async function getMessages(userId) {
   await getWorldMember(userId);
 
@@ -137,8 +154,37 @@ async function getMessages(userId) {
     worldRepo.getRecentSystemMessages(150),
   ]);
 
+  const senderIds = [...new Set(
+    messages
+      .map((message) => String(message.userId))
+      .filter((id) => id !== String(userId))
+  )];
+
+  const aliasIds = [...new Set([
+    ...senderIds,
+    ...messages
+      .map((message) => message.replyUserId)
+      .filter(Boolean)
+      .map(String)
+      .filter((id) => id !== String(userId)),
+  ])];
+
+  const [aliases, relationshipStatuses] = await Promise.all([
+    worldRepo.getOrCreateViewerAliases(userId, aliasIds),
+    consentRepo.getRelationshipStatuses(userId, senderIds),
+  ]);
+
+  const profileCache = new Map();
+
   const prepared = await Promise.all(messages.map((message) =>
-    prepareMessageForRecipient(message, message.userId, userId)
+    prepareMessageForRecipient(
+      message,
+      message.userId,
+      userId,
+      aliases,
+      relationshipStatuses,
+      profileCache
+    )
   ));
 
   const officialMessages = systemMessages.map((message) => ({
