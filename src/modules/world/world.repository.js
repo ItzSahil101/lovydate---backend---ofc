@@ -398,11 +398,16 @@ async function getAdminWorldFeed(limit = 100) {
     `SELECT *
      FROM (
        SELECT m.id, m.user_id AS "userId", m.content, m.is_unsent AS "isUnsent",
-              wm.anonymous_id AS "anonymousId",
+              p.display_name AS "userName",
+              (SELECT pp.url FROM profile_photos pp
+               WHERE pp.user_id = m.user_id AND pp.is_primary = TRUE
+               LIMIT 1) AS "userPhoto",
               m.created_at AS "createdAt",
               'user'::text AS "messageType"
        FROM world_messages m
        JOIN world_members wm ON wm.user_id = m.user_id
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN profiles p ON p.user_id = u.id
 
        UNION ALL
 
