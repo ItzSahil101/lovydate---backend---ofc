@@ -16,6 +16,21 @@ async function reportUser(req, res, next) {
   }
 }
 
+
+async function reportWorldMessage(req, res, next) {
+  try {
+    const result = await reportsService.reportWorldMessage(
+      req.user.userId,
+      req.params.messageId,
+      req.body.reason,
+      req.body.details
+    );
+    return success(res, result, 201);
+  } catch (err) {
+    next(err);
+  }
+}
 module.exports = {
   reportUser,
+  reportWorldMessage,
 };

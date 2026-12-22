@@ -18,4 +18,9 @@ router.post(
   reportsController.reportUser
 );
 
+router.post(
+  '/world-message/:messageId',
+  rateLimiter({ action: 'report', max: 30, windowSeconds: 60 }),
+  reportsController.reportWorldMessage
+);
 module.exports = router;

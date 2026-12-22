@@ -119,8 +119,14 @@ async function getReportDetail(reportId) {
       [report.targetId]
     );
     contextData = { type: 'comment', data: comRes.rows[0] || null };
+  } else if (report.targetType === 'world_message' && report.targetId) {
+    const messageRes = await query(
+      `SELECT id, content, created_at AS "createdAt"
+       FROM world_messages WHERE id = $1::uuid`,
+      [report.targetId]
+    );
+    contextData = { type: 'world_message', data: messageRes.rows[0] || null };
   }
-
   // Fetch photos of reported user
   const reportedUserPhotos = await query(
     `SELECT id, url, is_primary AS "isPrimary", moderation_status AS "moderationStatus"

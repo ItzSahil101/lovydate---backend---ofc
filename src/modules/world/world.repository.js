@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { query } = require('../../infrastructure/database/pool');
+const { query, withTransaction } = require('../../infrastructure/database/pool');
 
 async function getUserEligibility(userId) {
   const result = await query(
@@ -17,6 +17,36 @@ async function getUserEligibility(userId) {
   return result.rows[0] || null;
 }
 
+async function getActiveWorldRestriction(userId) {
+  await query(
+    `UPDATE user_restrictions
+     SET is_active = FALSE, updated_at = NOW()
+     WHERE user_id = $1
+       AND restriction_type IN ('WORLD_CHAT_SUSPENSION', 'WORLD_CHAT_BAN')
+       AND is_active = TRUE
+       AND expires_at IS NOT NULL
+       AND expires_at <= NOW()`,
+    [userId]
+  );
+
+  const result = await query(
+    `SELECT
+       id,
+       restriction_type AS "restrictionType",
+       reason,
+       expires_at AS "expiresAt"
+     FROM user_restrictions
+     WHERE user_id = $1
+       AND restriction_type IN ('WORLD_CHAT_SUSPENSION', 'WORLD_CHAT_BAN')
+       AND is_active = TRUE
+       AND (expires_at IS NULL OR expires_at > NOW())
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId]
+  );
+
+  return result.rows[0] || null;
+}
 async function ensureMember(userId) {
   for (let attempt = 0; attempt < 20; attempt++) {
     const publicId = crypto.randomBytes(3).toString('hex').slice(0, 5);
@@ -171,40 +201,67 @@ async function getReplyTarget(userId, messageId) {
   );
   return result.rows[0] || null;
 }
-async function createMessage(userId, content, replyToMessageId = null) {
-  const result = await query(
-    `WITH inserted AS (
-       INSERT INTO world_messages (user_id, content, reply_to_message_id)
-       VALUES ($1, $2, $3)
-       RETURNING id, user_id, content, reply_to_message_id, created_at
-     )
-     SELECT
-       i.id,
-       i.user_id AS "userId",
-       i.content,
-       i.reply_to_message_id AS "replyToMessageId",
-       i.created_at AS "createdAt",
-       p.display_name AS "displayName",
-       (
-         SELECT pp.url
-         FROM profile_photos pp
-         WHERE pp.user_id = i.user_id
-         ORDER BY pp.is_primary DESC, pp.display_order ASC
-         LIMIT 1
-       ) AS "profilePhotoUrl",
-       CASE
-         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 25 THEN '18-24'
-         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 35 THEN '25-34'
-         WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 45 THEN '35-44'
-         ELSE '45+'
-       END AS "ageRange"
-     FROM inserted i
-     JOIN profiles p ON p.user_id = i.user_id`,
-    [userId, content, replyToMessageId]
-  );
-  return result.rows[0];
-}
-async function reactToMessage(userId, messageId, emoji) {
+async function createMessage(userId, content, replyToMessageId = null, slowModeSeconds = 0) {
+  return withTransaction(async (client) => {
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1))',
+      [userId]
+    );
+
+    if (slowModeSeconds > 0) {
+      const last = await client.query(
+        `SELECT created_at AS "createdAt"
+         FROM world_messages
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [userId]
+      );
+
+      if (last.rows[0]) {
+        const elapsedMs = Date.now() - new Date(last.rows[0].createdAt).getTime();
+        const retryAfterMs = slowModeSeconds * 1000 - elapsedMs;
+
+        if (retryAfterMs > 0) {
+          return { slowModeBlocked: true, retryAfterMs, slowModeSeconds };
+        }
+      }
+    }
+
+    const result = await client.query(
+      `WITH inserted AS (
+         INSERT INTO world_messages (user_id, content, reply_to_message_id)
+         VALUES ($1, $2, $3)
+         RETURNING id, user_id, content, reply_to_message_id, created_at
+       )
+       SELECT
+         i.id,
+         i.user_id AS "userId",
+         i.content,
+         i.reply_to_message_id AS "replyToMessageId",
+         i.created_at AS "createdAt",
+         p.display_name AS "displayName",
+         (
+           SELECT pp.url
+           FROM profile_photos pp
+           WHERE pp.user_id = i.user_id
+           ORDER BY pp.is_primary DESC, pp.display_order ASC
+           LIMIT 1
+         ) AS "profilePhotoUrl",
+         CASE
+           WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 25 THEN '18-24'
+           WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 35 THEN '25-34'
+           WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) < 45 THEN '35-44'
+           ELSE '45+'
+         END AS "ageRange"
+       FROM inserted i
+       JOIN profiles p ON p.user_id = i.user_id`,
+      [userId, content, replyToMessageId]
+    );
+
+    return result.rows[0];
+  });
+}async function reactToMessage(userId, messageId, emoji) {
   if (!emoji) {
     await query(
       `DELETE FROM world_message_reactions
@@ -276,8 +333,70 @@ async function deleteMessage(userId, messageId) {
   return result.rows[0] || null;
 }
 
+
+async function adminRemoveMessage(messageId) {
+  const result = await query(
+    `UPDATE world_messages
+     SET is_unsent = TRUE,
+         content = 'This message was removed by moderators'
+     WHERE id = $1 AND is_unsent = FALSE
+     RETURNING id, user_id AS "userId"`,
+    [messageId]
+  );
+  return result.rows[0] || null;
+}
+
+async function getWorldChatSettings() {
+  const result = await query(
+    `SELECT lockdown_enabled AS "lockdownEnabled",
+            slow_mode_seconds AS "slowModeSeconds",
+            lockdown_reason AS "lockdownReason"
+     FROM world_chat_settings
+     WHERE id = 1`
+  );
+  return result.rows[0] || {
+    lockdownEnabled: false,
+    slowModeSeconds: 0,
+    lockdownReason: null,
+  };
+}
+
+async function updateWorldChatSettings({ lockdownEnabled, slowModeSeconds, reason, adminId }) {
+  const result = await query(
+    `INSERT INTO world_chat_settings
+       (id, lockdown_enabled, slow_mode_seconds, lockdown_reason, updated_by, updated_at)
+     VALUES (1, $1, $2, $3, $4, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       lockdown_enabled = EXCLUDED.lockdown_enabled,
+       slow_mode_seconds = EXCLUDED.slow_mode_seconds,
+       lockdown_reason = EXCLUDED.lockdown_reason,
+       updated_by = EXCLUDED.updated_by,
+       updated_at = NOW()
+     RETURNING lockdown_enabled AS "lockdownEnabled",
+               slow_mode_seconds AS "slowModeSeconds",
+               lockdown_reason AS "lockdownReason"`,
+    [lockdownEnabled, slowModeSeconds, reason, adminId]
+  );
+  return result.rows[0];
+}
+
+async function getLastWorldMessageAt(userId) {
+  const result = await query(
+    `SELECT created_at AS "createdAt"
+     FROM world_messages
+     WHERE user_id = $1
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId]
+  );
+  return result.rows[0]?.createdAt || null;
+}
 module.exports = {
+  getWorldChatSettings,
+  getLastWorldMessageAt,
+  updateWorldChatSettings,
   getUserEligibility,
+  getActiveWorldRestriction,
   ensureMember,
   getMember,
   getOrCreateViewerAlias,
@@ -288,4 +407,5 @@ module.exports = {
   getMessageReactions,
   deleteMessageForMe,
   deleteMessage,
+  adminRemoveMessage,
 };

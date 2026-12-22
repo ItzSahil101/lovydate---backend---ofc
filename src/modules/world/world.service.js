@@ -32,6 +32,32 @@ async function getWorldMember(userId) {
   if (!Number.isInteger(age) || age < 18) {
     throw new ForbiddenError('World is available to users aged 18 and above.');
   }
+  const restriction = await worldRepo.getActiveWorldRestriction(userId);
+
+  if (restriction) {
+    const permanent =
+      restriction.expiresAt == null ||
+      restriction.restrictionType === 'WORLD_CHAT_BAN';
+
+    const remainingMs = permanent
+      ? null
+      : Math.max(0, new Date(restriction.expiresAt).getTime() - Date.now());
+
+    const message = permanent
+      ? `Your World access is permanently restricted. Reason: ${restriction.reason}`
+      : `Your World access is suspended. Reason: ${restriction.reason}`;
+
+    const error = new ForbiddenError(message, 'WORLD_CHAT_RESTRICTED');
+    error.details = {
+      restrictionType: restriction.restrictionType,
+      reason: restriction.reason,
+      expiresAt: restriction.expiresAt,
+      remainingMs,
+      permanent,
+    };
+    throw error;
+  }
+
   const member = await worldRepo.ensureMember(userId);
   return {
     ...member,
@@ -125,6 +151,16 @@ async function sendMessage(userId, rawContent, rawReplyToMessageId = null) {
   }
 
   const member = await getWorldMember(userId);
+
+  const settings = await worldRepo.getWorldChatSettings();
+
+  if (settings.lockdownEnabled) {
+    throw new ForbiddenError(
+      settings.lockdownReason || 'World chat is temporarily in lockdown.',
+      'WORLD_CHAT_LOCKDOWN'
+    );
+  }
+
   if (worldLanguageFilter.containsBlockedLanguage(content)) {
     throw new BadRequestError(
       'Please mind your language. This message cannot be sent.',
@@ -142,8 +178,21 @@ async function sendMessage(userId, rawContent, rawReplyToMessageId = null) {
   }
 
   const message = await worldRepo.createMessage(
-    userId, content, reply ? reply.id : null
+    userId, content, reply ? reply.id : null,
+    Number(settings.slowModeSeconds || 0)
   );
+
+  if (message?.slowModeBlocked) {
+    const error = new BadRequestError(
+      'Slow mode is enabled. Please wait before sending another message.',
+      'WORLD_SLOW_MODE'
+    );
+    error.details = {
+      retryAfterMs: message.retryAfterMs,
+      slowModeSeconds: message.slowModeSeconds,
+    };
+    throw error;
+  }
 
   return {
     ...message,

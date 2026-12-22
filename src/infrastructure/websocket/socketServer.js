@@ -122,6 +122,18 @@ async function initSocketServer(httpServer) {
       await redis.set(CACHE_KEYS.PRESENCE(userId), 'online', 'EX', CACHE_TTL.PRESENCE_SECONDS);
     } catch {}
 
+    const handleWorldRestriction = async (error) => {
+      if (error?.code !== 'WORLD_CHAT_RESTRICTED') return false;
+
+      await socket.leave('world:global');
+      socket.emit('world:restricted', {
+        code: error.code,
+        message: error.message,
+        ...(error.details || {}),
+      });
+      await broadcastWorldOnlineCount(io).catch(() => {});
+      return true;
+    };
     // Isolated World chat: never joins or changes private conversation rooms.
     socket.on('join:world', async () => {
       try {
@@ -130,7 +142,8 @@ async function initSocketServer(httpServer) {
         await socket.join(room);
         socket.emit('world:joined', member);
         await broadcastWorldOnlineCount(io);
-      } catch {
+      } catch (error) {
+        if (await handleWorldRestriction(error)) return;
         socket.emit('world:error', { message: 'Unable to join World.' });
       }
     });
@@ -204,6 +217,7 @@ async function initSocketServer(httpServer) {
           }
         }
       } catch (error) {
+        if (await handleWorldRestriction(error)) return;
         if (error?.code === 'WORLD_LANGUAGE_BLOCKED') {
           socket.emit('world:error', {
             code: 'WORLD_LANGUAGE_BLOCKED',
@@ -257,7 +271,8 @@ async function initSocketServer(httpServer) {
             reactions,
           });
         }
-      } catch {
+      } catch (error) {
+        if (await handleWorldRestriction(error)) return;
         socket.emit('world:error', { message: 'Unable to update World reaction.' });
       }
     });
@@ -291,7 +306,8 @@ async function initSocketServer(httpServer) {
         io.to(room).emit('world:message-unsent', {
           id: result.id,
         });
-      } catch {
+      } catch (error) {
+        if (await handleWorldRestriction(error)) return;
         socket.emit('world:error', {
           message: 'Unable to unsend World message.',
         });
@@ -399,11 +415,24 @@ function emitToSupportCase(caseId, event, data) {
   if (ioInstance) ioInstance.to(`support:${caseId}`).emit(event, data);
 }
 
+async function restrictWorldUser(userId, restriction) {
+  if (!ioInstance) return;
+
+  const sockets = await ioInstance.in(`user:${userId}`).fetchSockets();
+
+  for (const socket of sockets) {
+    await socket.leave('world:global');
+    socket.emit('world:restricted', restriction);
+  }
+
+  await broadcastWorldOnlineCount(ioInstance).catch(() => {});
+}
 module.exports = {
   initSocketServer,
   closeSocketRedis,
   getIO,
   emitToUser,
+  restrictWorldUser,
   emitToConversation,
   emitToAll,
   emitToSupportAdmins,

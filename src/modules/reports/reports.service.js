@@ -32,6 +32,32 @@ async function reportUser(reporterUserId, reportedUserId, reason, details = null
   };
 }
 
+
+async function reportWorldMessage(reporterUserId, messageId, reason, details = null) {
+  if (!isUuid(messageId)) {
+    throw new BadRequestError('A valid World message is required.');
+  }
+  if (typeof reason !== 'string' || !reason.trim() || reason.length > 255) {
+    throw new BadRequestError('A valid report reason is required.');
+  }
+  if (details !== null && details !== undefined &&
+      (typeof details !== 'string' || details.length > 2000)) {
+    throw new BadRequestError('Invalid report details.');
+  }
+
+  const message = await reportsRepo.getWorldMessageForReport(messageId);
+  if (!message) throw new BadRequestError('World message not found.');
+  if (String(message.userId) === String(reporterUserId)) {
+    throw new BadRequestError('You cannot report your own message.');
+  }
+
+  const report = await reportsRepo.insertWorldMessageReport(
+    reporterUserId, message, reason.trim(), details
+  );
+
+  return { reported: true, reportId: report.id };
+}
 module.exports = {
   reportUser,
+  reportWorldMessage,
 };

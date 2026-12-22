@@ -52,6 +52,62 @@ async function listRestrictions({ type, isActive = true, limit = 50, cursor }) {
   return { items, nextCursor, hasMore };
 }
 
+
+async function createWorldRestriction({ userId, type, reason, internalNote, adminId, expiresAt }) {
+  const user = await query('SELECT id FROM users WHERE id = $1 LIMIT 1', [userId]);
+  if (!user.rows.length) return null;
+
+  await query(
+    `UPDATE user_restrictions
+     SET is_active = FALSE, updated_at = NOW()
+     WHERE user_id = $1
+       AND restriction_type IN ('WORLD_CHAT_SUSPENSION', 'WORLD_CHAT_BAN')
+       AND is_active = TRUE`,
+    [userId]
+  );
+
+  const result = await query(
+    `INSERT INTO user_restrictions
+       (user_id, restriction_type, reason, internal_note, admin_id, expires_at, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+     RETURNING id, user_id AS "userId", restriction_type AS "restrictionType",
+               reason, expires_at AS "expiresAt", created_at AS "createdAt"`,
+    [userId, type, reason, internalNote || null, adminId, expiresAt]
+  );
+
+  return result.rows[0];
+}
+
+async function removeWorldRestrictions(userId) {
+  const result = await query(
+    `UPDATE user_restrictions
+     SET is_active = FALSE, updated_at = NOW()
+     WHERE user_id = $1
+       AND restriction_type IN ('WORLD_CHAT_SUSPENSION', 'WORLD_CHAT_BAN')
+       AND is_active = TRUE
+     RETURNING id`,
+    [userId]
+  );
+
+  return result.rows.length;
+}
+
+async function createWorldWarning({ userId, reason, message, adminId }) {
+  const user = await query('SELECT id FROM users WHERE id = $1 LIMIT 1', [userId]);
+  if (!user.rows.length) return null;
+
+  const result = await query(
+    `INSERT INTO user_warnings (user_id, reason, message, admin_id)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, user_id AS "userId", reason, message,
+               is_acknowledged AS "isAcknowledged", created_at AS "createdAt"`,
+    [userId, reason, message, adminId]
+  );
+  return result.rows[0];
+}
 module.exports = {
   listRestrictions,
+  createWorldWarning,
+  createWorldRestriction,
+  removeWorldRestrictions,
 };
