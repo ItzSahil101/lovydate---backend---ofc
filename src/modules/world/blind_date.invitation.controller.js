@@ -38,4 +38,11 @@ async function cancel(req, res, next) {
   } catch (error) { next(error); }
 }
 
-module.exports = { create, incoming, respond, cancel };
+
+async function outgoing(req, res, next) {
+  try {
+    const data = await service.getOutgoingInvitations(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+module.exports = { create, incoming, outgoing, respond, cancel };

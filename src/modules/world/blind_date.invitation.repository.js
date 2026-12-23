@@ -139,10 +139,24 @@ async function cancelInvitation(invitationId, senderId) {
   return result.rows[0] || null;
 }
 
+
+async function getOutgoingInvitations(userId) {
+  const result = await query(`
+    SELECT id, receiver_user_id, status, created_at, expires_at
+    FROM blind_date_invitations
+    WHERE sender_user_id = $1
+      AND status = 'pending' AND expires_at > NOW()
+    ORDER BY created_at DESC
+    LIMIT 50
+  `, [userId]);
+
+  return result.rows;
+}
 module.exports = {
   createInvitation,
   getInvitationForReceiver,
   getIncomingInvitations,
+  getOutgoingInvitations,
   respondInvitation,
   cancelInvitation,
 };

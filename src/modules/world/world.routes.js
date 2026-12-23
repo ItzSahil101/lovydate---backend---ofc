@@ -97,7 +97,10 @@ router.get('/blind-date/invitations',
   rateLimiter({ action: 'blind-date-incoming', max: 30, windowSeconds: 60 }),
   blindDateInvitationController.incoming
 );
-router.patch('/blind-date/invitations/:invitationId',
+router.get('/blind-date/invitations/outgoing',
+  rateLimiter({ action: 'blind-date-outgoing', max: 30, windowSeconds: 60 }),
+  blindDateInvitationController.outgoing
+);router.patch('/blind-date/invitations/:invitationId',
   rateLimiter({ action: 'blind-date-invitation-response', max: 20, windowSeconds: 60 }),
   blindDateInvitationController.respond
 );

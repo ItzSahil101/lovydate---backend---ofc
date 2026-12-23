@@ -154,9 +154,22 @@ async function cancelInvitation(userId, invitationId) {
   return { status: 'cancelled' };
 }
 
+
+async function getOutgoingInvitations(userId) {
+  await requireEligible(userId);
+  const invitations = await invitationRepo.getOutgoingInvitations(userId);
+
+  return Promise.all(invitations.map(async (item) => ({
+    invitationId: item.id,
+    recipient: { userId: item.receiver_user_id, ...(await basicProfile(item.receiver_user_id, userId)) },
+    createdAt: item.created_at,
+    expiresAt: item.expires_at,
+  })));
+}
 module.exports = {
   createInvitation,
   getIncomingInvitations,
+  getOutgoingInvitations,
   respondInvitation,
   cancelInvitation,
 };
