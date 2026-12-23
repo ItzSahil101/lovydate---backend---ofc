@@ -1,0 +1,84 @@
+const service = require('./blind_date.service');
+
+async function joinQueue(req, res, next) {
+  try {
+    const data = await service.joinQueue(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function leaveQueue(req, res, next) {
+  try {
+    const data = await service.leaveQueue(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function getActiveSession(req, res, next) {
+  try {
+    const data = await service.getActiveSession(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function acceptSession(req, res, next) {
+  try {
+    const data = await service.acceptSession(
+      req.user.userId,
+      req.params.sessionId
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function endSession(req, res, next) {
+  try {
+    const data = await service.endSession(
+      req.user.userId,
+      req.params.sessionId
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function sendMessage(req, res, next) {
+  try {
+    const data = await service.sendMessage(
+      req.user.userId,
+      req.params.sessionId,
+      req.body?.content
+    );
+    res.status(201).json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function requestProfile(req, res, next) {
+  try {
+    const data = await service.requestProfile(
+      req.user.userId,
+      req.params.sessionId
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+async function getPartnerProfile(req, res, next) {
+  try {
+    const data = await service.getPartnerProfile(
+      req.user.userId,
+      req.params.sessionId
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+module.exports = {
+  joinQueue,
+  leaveQueue,
+  getActiveSession,
+  acceptSession,
+  endSession,
+  sendMessage,
+  requestProfile,
+  getPartnerProfile
+};

@@ -4,6 +4,8 @@ const worldReportController = require('./world.report.controller');
 const worldController = require('./world.controller');
 const worldNotificationsController = require('./world.notifications.controller');
 const consentController = require('./world.consent.controller');
+const blindDateInvitationController = require('./blind_date.invitation.controller');
+const blindDateController = require('./blind_date.controller');
 const { requireAuth } = require('../../middleware/auth');
 const { rateLimiter } = require('../../middleware/rateLimiter');
 
@@ -86,4 +88,54 @@ router.post(
   worldReportController.reportMember
 );
 
+
+router.post('/blind-date/invitations',
+  rateLimiter({ action: 'blind-date-invite', max: 10, windowSeconds: 60 }),
+  blindDateInvitationController.create
+);
+router.get('/blind-date/invitations',
+  rateLimiter({ action: 'blind-date-incoming', max: 30, windowSeconds: 60 }),
+  blindDateInvitationController.incoming
+);
+router.patch('/blind-date/invitations/:invitationId',
+  rateLimiter({ action: 'blind-date-invitation-response', max: 20, windowSeconds: 60 }),
+  blindDateInvitationController.respond
+);
+router.delete('/blind-date/invitations/:invitationId',
+  rateLimiter({ action: 'blind-date-invitation-cancel', max: 20, windowSeconds: 60 }),
+  blindDateInvitationController.cancel
+);
+
+router.post('/blind-date/queue',
+  rateLimiter({ action: 'blind-date-queue-join', max: 10, windowSeconds: 60 }),
+  blindDateController.joinQueue
+);
+router.delete('/blind-date/queue',
+  rateLimiter({ action: 'blind-date-queue-leave', max: 20, windowSeconds: 60 }),
+  blindDateController.leaveQueue
+);
+router.get('/blind-date/session',
+  rateLimiter({ action: 'blind-date-session', max: 30, windowSeconds: 60 }),
+  blindDateController.getActiveSession
+);
+router.post('/blind-date/session/:sessionId/accept',
+  rateLimiter({ action: 'blind-date-session-accept', max: 10, windowSeconds: 60 }),
+  blindDateController.acceptSession
+);
+router.delete('/blind-date/session/:sessionId',
+  rateLimiter({ action: 'blind-date-session-end', max: 20, windowSeconds: 60 }),
+  blindDateController.endSession
+);
+router.post('/blind-date/session/:sessionId/messages',
+  rateLimiter({ action: 'blind-date-message', max: 30, windowSeconds: 60 }),
+  blindDateController.sendMessage
+);
+router.post('/blind-date/session/:sessionId/profile-request',
+  rateLimiter({ action: 'blind-date-profile-request', max: 5, windowSeconds: 60 }),
+  blindDateController.requestProfile
+);
+router.get('/blind-date/session/:sessionId/partner-profile',
+  rateLimiter({ action: 'blind-date-partner-profile', max: 30, windowSeconds: 60 }),
+  blindDateController.getPartnerProfile
+);
 module.exports = router;

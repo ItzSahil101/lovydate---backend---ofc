@@ -113,6 +113,74 @@ async function initSocketServer(httpServer) {
     const userId = socket.userId;
     socket.join(`user:${userId}`);
 
+    const checkBlindDateRateLimit = async (action, limit) => {
+      if (!socket.connected) return false;
+
+      const key = `blind-date:socket-${action}:${userId}`;
+      const count = await redis.incr(key);
+
+      if (count === 1) await redis.expire(key, 60);
+
+      return count <= limit;
+    };
+
+
+    // Blind Date real-time events. Services are loaded lazily to avoid circular imports.
+    socket.on('blind-date:signal', async (payload, ack) => {
+      try {
+                if (!(await checkBlindDateRateLimit('signal', 120))) {
+          if (typeof ack === 'function') ack({ success: false, message: 'Signaling rate limit reached.' });
+          return;
+        }const service = require('../../modules/world/blind_date.service');
+        const result = await service.relaySignal(userId, payload?.sessionId, payload?.signal);
+
+        io.to(`user:${result.partnerId}`).emit('blind-date:signal', {
+          sessionId: result.sessionId,
+          signal: result.signal,
+        });
+
+        if (typeof ack === 'function') ack({ success: true });
+      } catch (error) {
+        if (typeof ack === 'function') {
+          ack({ success: false, message: error.message || 'Signal failed.' });
+        }
+      }
+    });
+
+    socket.on('blind-date:message', async (payload, ack) => {
+      try {
+                if (!(await checkBlindDateRateLimit('message', 30))) {
+          if (typeof ack === 'function') ack({ success: false, message: 'Message rate limit reached.' });
+          return;
+        }const service = require('../../modules/world/blind_date.service');
+        const message = await service.sendMessage(
+          userId,
+          payload?.sessionId,
+          payload?.content
+        );
+        if (typeof ack === 'function') ack({ success: true, message });
+      } catch (error) {
+        if (typeof ack === 'function') {
+          ack({ success: false, message: error.message || 'Message failed.' });
+        }
+      }
+    });
+
+    socket.on('blind-date:end', async (payload, ack) => {
+      try {
+                if (!(await checkBlindDateRateLimit('end', 5))) {
+          if (typeof ack === 'function') ack({ success: false, message: 'Call action rate limit reached.' });
+          return;
+        }const service = require('../../modules/world/blind_date.service');
+        const result = await service.endSession(userId, payload?.sessionId);
+        if (typeof ack === 'function') ack({ success: true, ...result });
+      } catch (error) {
+        if (typeof ack === 'function') {
+          ack({ success: false, message: error.message || 'Unable to end call.' });
+        }
+      }
+    });
+
     const count = (activeUserSockets.get(userId) || 0) + 1;
     activeUserSockets.set(userId, count);
 
