@@ -131,6 +131,8 @@ async function getFeedPosts(userId, limit = 15, page = 1) {
       p.user_id AS "userId",
       p.content,
       p.location_name AS "locationName",
+      COALESCE(p.is_pinned, FALSE) AS "isPinned",
+      p.pinned_at AS "pinnedAt",
       p.created_at AS "createdAt",
       p.updated_at AS "updatedAt",
       COALESCE(p.is_edited, FALSE) AS "isEdited",
@@ -167,6 +169,8 @@ async function getFeedPosts(userId, limit = 15, page = 1) {
     )
 
 ORDER BY
+  COALESCE(p.is_pinned, FALSE) DESC,
+  p.pinned_at DESC NULLS LAST,
   p.created_at DESC,
   p.id DESC
 LIMIT $2

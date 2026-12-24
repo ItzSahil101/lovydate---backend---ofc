@@ -43,6 +43,38 @@ async function restorePost(req, res, next) {
   }
 }
 
+async function pinPost(req, res, next) {
+  try {
+    const { postId } = req.params;
+    const ipAddress = req.ip || req.connection.remoteAddress;
+    const result = await feedService.setPostPinned({
+      postId,
+      pinned: true,
+      admin: req.admin,
+      ipAddress,
+    });
+    res.status(200).json({ data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function unpinPost(req, res, next) {
+  try {
+    const { postId } = req.params;
+    const ipAddress = req.ip || req.connection.remoteAddress;
+    const result = await feedService.setPostPinned({
+      postId,
+      pinned: false,
+      admin: req.admin,
+      ipAddress,
+    });
+    res.status(200).json({ data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function disableComments(req, res, next) {
   try {
     const { postId } = req.params;
@@ -60,5 +92,7 @@ module.exports = {
   getPostDetail,
   removePost,
   restorePost,
+  pinPost,
+  unpinPost,
   disableComments,
 };

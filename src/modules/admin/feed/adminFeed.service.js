@@ -1,6 +1,7 @@
 const feedRepo = require('./adminFeed.repository');
 const contentRepo = require('../content/adminContent.repository');
 const { logAudit } = require('../audit/adminAudit.service');
+const { cacheDelPattern } = require('../../../infrastructure/redis/cache');
 const { NotFoundError, BadRequestError } = require('../../../shared/errors');
 
 async function listFeed(params) {
@@ -46,6 +47,24 @@ async function restorePost({ postId, reason, admin, ipAddress }) {
   return { success: true };
 }
 
+async function setPostPinned({ postId, pinned, admin, ipAddress }) {
+  const post = await feedRepo.setPostPinned(postId, pinned);
+  if (!post) throw new NotFoundError('Post not found');
+
+  await cacheDelPattern('feed:*');
+
+  await logAudit({
+    adminId: admin.id,
+    adminEmail: admin.email,
+    action: pinned ? 'FEED_POST_PINNED' : 'FEED_POST_UNPINNED',
+    targetType: 'post',
+    targetId: postId,
+    ipAddress,
+  });
+
+  return { success: true, ...post };
+}
+
 async function disableComments({ postId, disable = true, admin, ipAddress }) {
   await feedRepo.togglePostComments(postId, disable);
 
@@ -66,5 +85,6 @@ module.exports = {
   getPostDetail,
   removePost,
   restorePost,
+  setPostPinned,
   disableComments,
 };

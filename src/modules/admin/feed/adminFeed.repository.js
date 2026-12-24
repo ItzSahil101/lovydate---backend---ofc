@@ -42,6 +42,7 @@ async function listFeedPosts({ tab = 'recent', search, limit = 25, cursor }) {
     SELECT p.id, p.user_id AS "userId", p.content, p.location_name AS "locationName",
            p.moderation_status AS "moderationStatus", p.is_comments_disabled AS "isCommentsDisabled",
            p.created_at AS "createdAt",
+           p.is_pinned AS "isPinned", p.pinned_at AS "pinnedAt",
            prof.display_name AS "authorName", u.email AS "authorEmail",
            (SELECT url FROM profile_photos WHERE user_id = p.user_id AND is_primary = true LIMIT 1) AS "authorAvatar",
            COALESCE(array_agg(DISTINCT ph.url) FILTER (WHERE ph.url IS NOT NULL), '{}') AS photos,
@@ -56,7 +57,7 @@ async function listFeedPosts({ tab = 'recent', search, limit = 25, cursor }) {
     LEFT JOIN (SELECT post_id, COUNT(*) AS comments_count FROM post_comments GROUP BY post_id) cm ON p.id = cm.post_id
     LEFT JOIN (SELECT target_id, COUNT(*) AS reports_count FROM reports WHERE target_type = 'post' GROUP BY target_id) rep ON p.id::text = rep.target_id
     ${whereClause}
-    GROUP BY p.id, p.user_id, p.content, p.location_name, p.moderation_status, p.is_comments_disabled, p.created_at, prof.display_name, u.email, lk.likes_count, cm.comments_count, rep.reports_count
+    GROUP BY p.id, p.user_id, p.content, p.location_name, p.moderation_status, p.is_comments_disabled, p.created_at, p.is_pinned, p.pinned_at, prof.display_name, u.email, lk.likes_count, cm.comments_count, rep.reports_count
     ${orderBy}
     LIMIT $${params.length}
   `;
@@ -74,6 +75,7 @@ async function getPostDetail(postId) {
     `SELECT p.id, p.user_id AS "userId", p.content, p.location_name AS "locationName",
             p.moderation_status AS "moderationStatus", p.is_comments_disabled AS "isCommentsDisabled",
             p.created_at AS "createdAt",
+            p.is_pinned AS "isPinned", p.pinned_at AS "pinnedAt",
             prof.display_name AS "authorName", u.email AS "authorEmail",
             (SELECT url FROM profile_photos WHERE user_id = p.user_id AND is_primary = true LIMIT 1) AS "authorAvatar",
             COALESCE(array_agg(DISTINCT ph.url) FILTER (WHERE ph.url IS NOT NULL), '{}') AS photos
@@ -82,7 +84,7 @@ async function getPostDetail(postId) {
      LEFT JOIN profiles prof ON p.user_id = prof.user_id
      LEFT JOIN post_photos ph ON p.id = ph.post_id
      WHERE p.id = $1
-     GROUP BY p.id, p.user_id, p.content, p.location_name, p.moderation_status, p.is_comments_disabled, p.created_at, prof.display_name, u.email`,
+     GROUP BY p.id, p.user_id, p.content, p.location_name, p.moderation_status, p.is_comments_disabled, p.created_at, p.is_pinned, p.pinned_at, prof.display_name, u.email`,
     [postId]
   );
 
@@ -105,6 +107,23 @@ async function getPostDetail(postId) {
   };
 }
 
+async function setPostPinned(postId, pinned) {
+  const result = await query(
+    `UPDATE posts
+     SET is_pinned = $2,
+         pinned_at = CASE
+           WHEN $2 THEN COALESCE(pinned_at, NOW())
+           ELSE NULL
+         END,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, is_pinned AS "isPinned", pinned_at AS "pinnedAt"`,
+    [postId, pinned]
+  );
+
+  return result.rows[0] || null;
+}
+
 async function togglePostComments(postId, disable) {
   await query(`UPDATE posts SET is_comments_disabled = $1, updated_at = NOW() WHERE id = $2`, [disable, postId]);
 }
@@ -112,5 +131,6 @@ async function togglePostComments(postId, disable) {
 module.exports = {
   listFeedPosts,
   getPostDetail,
+  setPostPinned,
   togglePostComments,
 };

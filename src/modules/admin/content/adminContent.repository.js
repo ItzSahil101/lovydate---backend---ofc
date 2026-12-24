@@ -26,6 +26,8 @@ async function listFeedContent({ status = 'all', limit = 25, cursor }) {
     SELECT p.id, p.user_id AS "userId", p.content,
            p.location_name AS "locationName",
            p.moderation_status AS "moderationStatus",
+           p.is_pinned AS "isPinned",
+           p.pinned_at AS "pinnedAt",
            p.is_comments_disabled AS "isCommentsDisabled",
            p.created_at AS "createdAt",
            prof.display_name AS "authorName",
@@ -60,8 +62,8 @@ async function listFeedContent({ status = 'all', limit = 25, cursor }) {
     ) rep ON p.id::text = rep.target_id
     ${whereClause}
     GROUP BY p.id, p.user_id, p.content, p.location_name,
-             p.moderation_status, p.is_comments_disabled,
-             p.created_at, prof.display_name, u.email,
+             p.moderation_status, p.is_pinned, p.pinned_at,
+             p.is_comments_disabled, p.created_at, prof.display_name, u.email,
              lk.likes_count, cm.comments_count, rep.reports_count
     ORDER BY p.created_at DESC
     LIMIT $${params.length}
