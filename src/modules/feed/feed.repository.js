@@ -1,4 +1,4 @@
-const {
+﻿const {
   query,
   withTransaction,
 } = require("../../infrastructure/database/pool");
@@ -26,6 +26,7 @@ async function getPollData(postIds, userId) {
          WHERE viewer_vote.poll_id = fp.post_id
            AND viewer_vote.user_id = $2
        ) AS "hasVoted",
+       (p.user_id = $2) AS "isOwner",
        (
          SELECT viewer_vote.option_id
          FROM feed_poll_votes viewer_vote
@@ -34,11 +35,12 @@ async function getPollData(postIds, userId) {
          LIMIT 1
        ) AS "selectedOptionId"
      FROM feed_polls fp
+     JOIN posts p ON p.id = fp.post_id
      JOIN feed_poll_options o ON o.poll_id = fp.post_id
      LEFT JOIN feed_poll_votes v
        ON v.poll_id = fp.post_id AND v.option_id = o.id
      WHERE fp.post_id = ANY($1::uuid[])
-     GROUP BY fp.post_id, o.id, o.option_text, o.display_order
+     GROUP BY fp.post_id, p.user_id, o.id, o.option_text, o.display_order
      ORDER BY fp.post_id, o.display_order`,
     [postIds, userId],
   );
@@ -49,6 +51,7 @@ async function getPollData(postIds, userId) {
     if (!polls[row.pollId]) {
       polls[row.pollId] = {
         hasVoted: row.hasVoted,
+        canViewResults: row.hasVoted || row.isOwner,
         selectedOptionId: row.selectedOptionId,
         totalVotes: 0,
         options: [],
@@ -64,7 +67,7 @@ async function getPollData(postIds, userId) {
   }
 
   for (const poll of Object.values(polls)) {
-    if (poll.hasVoted) {
+    if (poll.canViewResults) {
       poll.options = poll.options.map((option) => ({
         ...option,
         percentage: poll.totalVotes === 0
@@ -286,6 +289,47 @@ async function createPoll(userId, { question, options }) {
   });
 
   return post;
+}
+
+
+async function getPollOptionVoters(userId, postId, optionId) {
+  const ownerCheck = await query(
+    `SELECT p.user_id AS "ownerId"
+     FROM feed_polls fp
+     JOIN posts p ON p.id = fp.post_id
+     JOIN feed_poll_options o ON o.poll_id = fp.post_id AND o.id = $2
+     WHERE fp.post_id = $1`,
+    [postId, optionId],
+  );
+
+  if (ownerCheck.rows.length === 0) {
+    throw new NotFoundError("Poll option not found");
+  }
+  if (ownerCheck.rows[0].ownerId !== userId) {
+    throw new ForbiddenError("Only the poll creator can view voters");
+  }
+
+  const result = await query(
+    `SELECT
+       v.user_id AS "userId",
+       prof.display_name AS "displayName",
+       COALESCE(photo.url, '') AS "avatarUrl",
+       v.created_at AS "votedAt"
+     FROM feed_poll_votes v
+     JOIN profiles prof ON prof.user_id = v.user_id
+     LEFT JOIN LATERAL (
+       SELECT url FROM profile_photos
+       WHERE user_id = v.user_id
+       ORDER BY is_primary DESC, display_order ASC, created_at ASC
+       LIMIT 1
+     ) photo ON TRUE
+     WHERE v.poll_id = $1 AND v.option_id = $2
+     ORDER BY v.created_at ASC
+     LIMIT 100`,
+    [postId, optionId],
+  );
+
+  return { postId, optionId, voters: result.rows, total: result.rows.length };
 }
 
 async function voteOnPoll(userId, postId, optionId) {
@@ -753,6 +797,7 @@ module.exports = {
   createPost,
   createPoll,
   voteOnPoll,
+  getPollOptionVoters,
   updatePost,
   deletePost,
   reportPost,
@@ -761,3 +806,5 @@ module.exports = {
   addPostComment,
   deletePostComment,
 };
+
+

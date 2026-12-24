@@ -64,6 +64,10 @@ async function createPoll(userId, data = {}) {
   return post;
 }
 
+async function getPollOptionVoters(userId, postId, optionId) {
+  return feedRepo.getPollOptionVoters(userId, postId, optionId);
+}
+
 async function voteOnPoll(userId, postId, optionId) {
   await assertNoRestriction(userId, FEED_POSTING_DISABLED);
 
@@ -135,6 +139,7 @@ module.exports = {
   createPost,
   createPoll,
   voteOnPoll,
+  getPollOptionVoters,
   updatePost,
   deletePost,
   reportPost,

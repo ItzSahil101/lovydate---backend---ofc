@@ -36,6 +36,19 @@ async function createPoll(req, res, next) {
   }
 }
 
+async function getPollOptionVoters(req, res, next) {
+  try {
+    const result = await feedService.getPollOptionVoters(
+      req.user.userId,
+      req.params.postId,
+      req.params.optionId,
+    );
+    return success(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function voteOnPoll(req, res, next) {
   try {
     const result = await feedService.voteOnPoll(
@@ -122,6 +135,7 @@ module.exports = {
   createPost,
   createPoll,
   voteOnPoll,
+  getPollOptionVoters,
   updatePost,
   deletePost,
   reportPost,
