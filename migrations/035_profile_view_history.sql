@@ -1,4 +1,4 @@
-﻿ALTER TABLE user_preferences
+ALTER TABLE user_preferences
 ADD COLUMN IF NOT EXISTS profile_view_history_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 UPDATE user_preferences
