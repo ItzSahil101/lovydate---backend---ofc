@@ -13,6 +13,11 @@ async function getMe(req, res, next) {
 async function getProfileById(req, res, next) {
   try {
     const profile = await profileService.getPublicProfile(req.params.userId, req.user.userId);
+    if (profile?.id && profile.id !== req.user.userId) {
+      await profileService.recordProfileView(profile.id, req.user.userId).catch((e) =>
+        console.warn('[PROFILE_VIEW] Recording failed:', e.message)
+      );
+    }
     return success(res, profile);
   } catch (err) {
     next(err);
@@ -22,6 +27,11 @@ async function getProfileById(req, res, next) {
 async function getProfileByName(req, res, next) {
   try {
     const profile = await profileService.getProfileByName(req.params.name, req.user.userId);
+    if (profile?.id && profile.id !== req.user.userId) {
+      await profileService.recordProfileView(profile.id, req.user.userId).catch((e) =>
+        console.warn('[PROFILE_VIEW] Recording failed:', e.message)
+      );
+    }
     return success(res, profile);
   } catch (err) {
     next(err);
@@ -78,6 +88,15 @@ async function updatePrivacy(req, res, next) {
 }
 
 
+
+async function getProfileViewers(req, res, next) {
+  try {
+    const viewers = await profileService.getProfileViewers(req.user.userId);
+    return success(res, { viewers });
+  } catch (err) {
+    next(err);
+  }
+}
 async function deleteMe(req, res, next) {
   try {
     const result = await profileService.deleteMyAccount(req.user.userId);
@@ -96,4 +115,5 @@ module.exports = {
   updateMe,
   getPrivacy,
   updatePrivacy,
+  getProfileViewers,
 };

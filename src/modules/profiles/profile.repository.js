@@ -383,38 +383,144 @@ async function getPrivacySettings(userId) {
     SELECT
       COALESCE(is_incognito, FALSE) AS "isIncognito",
       COALESCE(show_online, TRUE) AS "showOnline",
-      COALESCE(show_distance, TRUE) AS "showDistance"
+      COALESCE(show_distance, TRUE) AS "showDistance",
+      COALESCE(profile_view_history_enabled, TRUE) AS "profileViewHistoryEnabled"
     FROM user_preferences
     WHERE user_id = $1
   `;
   const res = await query(sql, [userId]);
-  return res.rows[0] || { isIncognito: false, showOnline: true, showDistance: true };
+  return res.rows[0] || {
+    isIncognito: false,
+    showOnline: true,
+    showDistance: true,
+    profileViewHistoryEnabled: true,
+  };
 }
 
-async function updatePrivacySettings(userId, { isIncognito, showOnline, showDistance }) {
+async function updatePrivacySettings(userId, {
+  isIncognito,
+  showOnline,
+  showDistance,
+  profileViewHistoryEnabled,
+}) {
   const current = await getPrivacySettings(userId);
   const nextIncognito = isIncognito !== undefined ? Boolean(isIncognito) : current.isIncognito;
   const nextShowOnline = showOnline !== undefined ? Boolean(showOnline) : current.showOnline;
   const nextShowDistance = showDistance !== undefined ? Boolean(showDistance) : current.showDistance;
+  const nextHistory = profileViewHistoryEnabled !== undefined
+    ? Boolean(profileViewHistoryEnabled)
+    : current.profileViewHistoryEnabled;
 
   const sql = `
-    INSERT INTO user_preferences (user_id, is_incognito, show_online, show_distance, updated_at)
-    VALUES ($1, $2, $3, $4, NOW())
+    INSERT INTO user_preferences
+      (user_id, is_incognito, show_online, show_distance, profile_view_history_enabled, updated_at)
+    VALUES ($1, $2, $3, $4, $5, NOW())
     ON CONFLICT (user_id)
     DO UPDATE SET
       is_incognito = EXCLUDED.is_incognito,
       show_online = EXCLUDED.show_online,
       show_distance = EXCLUDED.show_distance,
+      profile_view_history_enabled = EXCLUDED.profile_view_history_enabled,
       updated_at = NOW()
     RETURNING
       is_incognito AS "isIncognito",
       show_online AS "showOnline",
-      show_distance AS "showDistance"
+      show_distance AS "showDistance",
+      profile_view_history_enabled AS "profileViewHistoryEnabled"
   `;
-  const res = await query(sql, [userId, nextIncognito, nextShowOnline, nextShowDistance]);
+  const res = await query(sql, [
+    userId, nextIncognito, nextShowOnline, nextShowDistance, nextHistory,
+  ]);
+
+  if (!nextHistory) {
+    await query(
+      `DELETE FROM profile_views
+       WHERE profile_owner_id = $1 OR visitor_id = $1`,
+      [userId]
+    );
+  }
+
   return res.rows[0];
 }
 
+async function recordProfileView(ownerId, visitorId) {
+  await query(`DELETE FROM profile_views WHERE viewed_at < NOW() - INTERVAL '30 days'`);
+
+  const sql = `
+    WITH eligible AS MATERIALIZED (
+      SELECT TRUE
+      FROM users owner
+      CROSS JOIN users visitor
+      LEFT JOIN user_preferences op ON op.user_id = owner.id
+      LEFT JOIN user_preferences vp ON vp.user_id = visitor.id
+      WHERE owner.id = $1
+        AND visitor.id = $2
+        AND owner.id <> visitor.id
+        AND COALESCE(op.profile_view_history_enabled, TRUE)
+        AND COALESCE(vp.profile_view_history_enabled, TRUE)
+        AND NOT EXISTS (
+          SELECT 1 FROM blocks b
+          WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = $2)
+             OR (b.blocker_user_id = $2 AND b.blocked_user_id = $1)
+        )
+    ),
+    upserted AS (
+      INSERT INTO profile_views
+        (profile_owner_id, visitor_id, viewed_at, last_notified_at)
+      SELECT $1, $2, NOW(), statement_timestamp()
+      FROM eligible
+      ON CONFLICT (profile_owner_id, visitor_id)
+      DO UPDATE SET
+        viewed_at = NOW(),
+        last_notified_at = CASE
+          WHEN profile_views.last_notified_at IS NULL
+            OR profile_views.last_notified_at < NOW() - INTERVAL '24 hours'
+          THEN statement_timestamp()
+          ELSE profile_views.last_notified_at
+        END
+      RETURNING last_notified_at = statement_timestamp() AS "shouldNotify"
+    )
+    SELECT "shouldNotify" FROM upserted
+  `;
+
+  const result = await query(sql, [ownerId, visitorId]);
+  return result.rows[0] || null;
+}
+
+async function getProfileViewers(ownerId) {
+  await query(`DELETE FROM profile_views WHERE viewed_at < NOW() - INTERVAL '30 days'`);
+
+  const sql = `
+    SELECT
+      p.user_id AS "userId",
+      p.display_name AS "displayName",
+      (
+        SELECT ph.url
+        FROM profile_photos ph
+        WHERE ph.user_id = p.user_id
+        ORDER BY ph.display_order ASC
+        LIMIT 1
+      ) AS "avatarUrl",
+      pv.viewed_at AS "viewedAt"
+    FROM profile_views pv
+    JOIN profiles p ON p.user_id = pv.visitor_id
+    LEFT JOIN user_preferences vp ON vp.user_id = pv.visitor_id
+    LEFT JOIN user_preferences op ON op.user_id = pv.profile_owner_id
+    WHERE pv.profile_owner_id = $1
+      AND pv.viewed_at >= NOW() - INTERVAL '30 days'
+      AND COALESCE(op.profile_view_history_enabled, TRUE)
+      AND COALESCE(vp.profile_view_history_enabled, TRUE)
+      AND NOT EXISTS (
+        SELECT 1 FROM blocks b
+        WHERE (b.blocker_user_id = $1 AND b.blocked_user_id = pv.visitor_id)
+           OR (b.blocker_user_id = pv.visitor_id AND b.blocked_user_id = $1)
+      )
+    ORDER BY pv.viewed_at DESC
+  `;
+
+  const result = await query(sql, [ownerId]);
+  return result.rows;
+}
 module.exports = {
   getProfileByUserId,
   getProfilesBatch,
@@ -424,4 +530,6 @@ module.exports = {
   areUsersBlocked,
   getPrivacySettings,
   updatePrivacySettings,
+  recordProfileView,
+  getProfileViewers,
 };

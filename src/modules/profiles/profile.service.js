@@ -234,6 +234,33 @@ async function deleteMyAccount(userId) {
     pendingMediaCleanup,
   };
 }
+
+async function recordProfileView(ownerId, visitorId) {
+  if (!isUuid(ownerId) || !isUuid(visitorId) || ownerId === visitorId) return;
+
+  const result = await profileRepo.recordProfileView(ownerId, visitorId);
+  if (!result?.shouldNotify) return;
+
+  try {
+    const notificationService = require('../notifications/notifications.service');
+    await notificationService.createNotification({
+      recipientId: ownerId,
+      senderId: visitorId,
+      type: 'profile_view',
+      entityId: visitorId,
+      message: 'viewed your profile',
+      metadata: {},
+    });
+  } catch (error) {
+    console.warn('[PROFILE_VIEW] Notification failed:', error.message);
+  }
+}
+
+async function getProfileViewers(userId) {
+  const privacy = await profileRepo.getPrivacySettings(userId);
+  if (!privacy.profileViewHistoryEnabled) return [];
+  return profileRepo.getProfileViewers(userId);
+}
 module.exports = {
   deleteMyAccount,
   getPublicProfile,
@@ -244,4 +271,6 @@ module.exports = {
   getProfileByName,
   getPrivacy,
   updatePrivacy,
+  recordProfileView,
+  getProfileViewers,
 };

@@ -9,6 +9,11 @@ const { profilePatchSchema } = require('./profile.validation');
 router.use(requireAuth);
 router.delete('/me', profileController.deleteMe);
 
+router.get(
+  '/me/profile-viewers',
+  rateLimiter({ action: 'profile-viewers', max: 30, windowSeconds: 60 }),
+  profileController.getProfileViewers
+);
 router.get('/me', profileController.getMe);
 router.patch('/me', validate(profilePatchSchema), profileController.updateMe);
 router.get('/privacy', profileController.getPrivacy);

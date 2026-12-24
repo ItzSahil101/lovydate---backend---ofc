@@ -22,10 +22,16 @@ async function createNotification(data) {
   const notification = await notificationRepo.createNotification(data);
   if (!notification) return null;
 
-  if (['like', 'comment'].includes(data.type)) {
+  if (['like', 'comment', 'profile_view'].includes(data.type)) {
     void sendPushToUser(data.recipientId, {
-      title: data.type === 'like' ? 'New like' : 'New comment',
-      body: data.message || 'You have a new notification',
+      title: data.type === 'like'
+        ? 'New like'
+        : data.type === 'comment'
+          ? 'New comment'
+          : 'Profile view',
+      body: data.type === 'profile_view'
+        ? 'Someone viewed your profile'
+        : (data.message || 'You have a new notification'),
       data: {
         type: data.type,
         notificationId: notification.id,
