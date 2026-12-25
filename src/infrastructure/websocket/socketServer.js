@@ -1,4 +1,4 @@
-const { Server } = require('socket.io');
+﻿const { Server } = require('socket.io');
 const { createAdapter } = require('@socket.io/redis-adapter');
 const jwt = require('jsonwebtoken');
 const env = require('../../config/env');
@@ -134,10 +134,21 @@ async function initSocketServer(httpServer) {
         }const service = require('../../modules/world/blind_date.service');
         const result = await service.relaySignal(userId, payload?.sessionId, payload?.signal);
 
-        io.to(`user:${result.partnerId}`).emit('blind-date:signal', {
+        const partnerRoom = `user:${result.partnerId}`;
+        const partnerSockets = await io.in(partnerRoom).fetchSockets();
+        const signalPayload = {
           sessionId: result.sessionId,
           signal: result.signal,
-        });
+        };
+
+        if (partnerSockets.length > 0) {
+          io.to(partnerRoom).emit('blind-date:signal', signalPayload);
+        } else {
+          const queueKey = `blind-date:signals:${result.partnerId}`;
+          await redis.lpush(queueKey, JSON.stringify(signalPayload));
+          await redis.ltrim(queueKey, 0, 99);
+          await redis.expire(queueKey, 300);
+        }
 
         if (typeof ack === 'function') ack({ success: true });
       } catch (error) {
@@ -416,6 +427,26 @@ async function initSocketServer(httpServer) {
       }
     });
 
+    // Deliver queued Blind Date signals after the socket is ready.
+    try {
+      const queueKey = `blind-date:signals:${userId}`;
+      const pendingKey = `${queueKey}:drain:${socket.id}`;
+
+      await redis.rename(queueKey, pendingKey).catch(() => null);
+
+      const queuedSignals = await redis.lrange(pendingKey, 0, -1);
+      await redis.del(pendingKey);
+
+      for (const item of queuedSignals.reverse()) {
+        try {
+          socket.emit('blind-date:signal', JSON.parse(item));
+        } catch (error) {
+          console.error('Unable to deliver queued Blind Date signal:', error.message);
+        }
+      }
+    } catch (error) {
+      console.error('Blind Date signal queue error:', error.message);
+    }
     socket.on('disconnect', async () => {
       const current = (activeUserSockets.get(userId) || 1) - 1;
       if (current <= 0) {
@@ -504,4 +535,5 @@ module.exports = {
   emitToSupportCase,
   isUserOnline,
 };
+
 

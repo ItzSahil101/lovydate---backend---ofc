@@ -8,6 +8,9 @@ const recipientId = '00000000-0000-4000-8000-000000000002';
 let blockedIds = [];
 let eligibleIds = new Set([senderId, recipientId]);
 let messageCalls = 0;
+let blindSignalCalls = 0;
+let blindMessageCalls = 0;
+let blindEndCalls = 0;
 const rateCounts = new Map();
 let ioInstance;
 
@@ -36,6 +39,15 @@ class FakeServer {
   use(handler) { this.middleware = handler; }
   on(event, handler) { this.handlers.set(event, handler); }
   adapter() {}
+  to(room) {
+    return {
+      emit: (event, data) => {
+        for (const socket of this.sockets) {
+          if (socket.rooms.has(room)) socket.emit(event, data);
+        }
+      },
+    };
+  }
   in(room) {
     return {
       fetchSockets: async () => this.sockets.filter(s => s.rooms.has(room)),
@@ -43,13 +55,38 @@ class FakeServer {
   }
 }
 
+const redisLists = new Map();
+
 const redis = {
   duplicate: () => ({
     connect: async () => {},
     quit: async () => {},
   }),
   set: async () => {},
-  del: async () => {},
+  del: async (...keys) => {
+    for (const key of keys) redisLists.delete(key);
+  },
+  lpush: async (key, ...values) => {
+    const list = redisLists.get(key) || [];
+    list.unshift(...values.map(String));
+    redisLists.set(key, list);
+    return list.length;
+  },
+  ltrim: async (key, start, end) => {
+    const list = redisLists.get(key) || [];
+    redisLists.set(key, list.slice(start, end === -1 ? undefined : end + 1));
+    return 'OK';
+  },
+  lrange: async (key, start, end) => {
+    const list = redisLists.get(key) || [];
+    return list.slice(start, end === -1 ? undefined : end + 1);
+  },
+  rename: async (source, destination) => {
+    if (!redisLists.has(source)) throw new Error('ERR no such key');
+    redisLists.set(destination, redisLists.get(source));
+    redisLists.delete(source);
+    return 'OK';
+  },
   incr: async key => {
     const count = (rateCounts.get(key) || 0) + 1;
     rateCounts.set(key, count);
@@ -90,6 +127,25 @@ stub('../src/modules/world/world.service', {
   },
 });
 
+stub('../src/modules/world/blind_date.service', {
+  relaySignal: async (userId, sessionId, signal) => {
+    blindSignalCalls++;
+    return { partnerId: recipientId, sessionId, signal };
+  },
+  sendMessage: async (userId, sessionId, content) => {
+    blindMessageCalls++;
+    return {
+      id: `blind-message-${blindMessageCalls}`,
+      sessionId,
+      content,
+      createdAt: new Date().toISOString(),
+    };
+  },
+  endSession: async (userId, sessionId) => {
+    blindEndCalls++;
+    return { sessionId, status: 'ended' };
+  },
+});
 const socketServer = require('../src/infrastructure/websocket/socketServer');
 
 async function connectUser(id) {
@@ -177,4 +233,74 @@ test('World socket rate limit blocks the eleventh message in a minute', async ()
     x.event === 'world:error' &&
     x.data.message === 'Message rate limit reached.'
   ));
+});
+
+test('Blind Date signal rate limit blocks the 121st event', async () => {
+  const id = '00000000-0000-4000-8000-000000000011';
+  const socket = await connectUser(id);
+  const beforeCount = blindSignalCalls;
+  let lastAck;
+
+  for (let i = 0; i < 121; i++) {
+    await socket.handlers.get('blind-date:signal')(
+      { sessionId: 'test-session', signal: { type: 'offer' } },
+      result => { lastAck = result; }
+    );
+  }
+
+  assert.equal(blindSignalCalls - beforeCount, 120);
+  assert.equal(lastAck.success, false);
+  assert.match(lastAck.message, /rate limit/i);
+});
+
+test('Blind Date message rate limit blocks the 31st event', async () => {
+  const id = '00000000-0000-4000-8000-000000000012';
+  const socket = await connectUser(id);
+  const beforeCount = blindMessageCalls;
+  let lastAck;
+
+  for (let i = 0; i < 31; i++) {
+    await socket.handlers.get('blind-date:message')(
+      { sessionId: 'test-session', content: 'Hello' },
+      result => { lastAck = result; }
+    );
+  }
+
+  assert.equal(blindMessageCalls - beforeCount, 30);
+  assert.equal(lastAck.success, false);
+  assert.match(lastAck.message, /rate limit/i);
+});
+
+test('Blind Date end rate limit blocks the 6th event', async () => {
+  const id = '00000000-0000-4000-8000-000000000013';
+  const socket = await connectUser(id);
+  const beforeCount = blindEndCalls;
+  let lastAck;
+
+  for (let i = 0; i < 6; i++) {
+    await socket.handlers.get('blind-date:end')(
+      { sessionId: 'test-session' },
+      result => { lastAck = result; }
+    );
+  }
+
+  assert.equal(blindEndCalls - beforeCount, 5);
+  assert.equal(lastAck.success, false);
+  assert.match(lastAck.message, /rate limit/i);
+});
+
+test('Blind Date socket message acknowledgement does not expose sender UUID', async () => {
+  const id = '00000000-0000-4000-8000-000000000014';
+  const socket = await connectUser(id);
+  let ack;
+
+  await socket.handlers.get('blind-date:message')(
+    { sessionId: 'safe-session', content: 'Hello' },
+    result => { ack = result; }
+  );
+
+  assert.equal(ack.success, true);
+  assert.equal(ack.message.content, 'Hello');
+  assert.equal(ack.message.sender_user_id, undefined);
+  assert.equal(ack.message.senderId, undefined);
 });

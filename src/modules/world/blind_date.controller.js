@@ -7,6 +7,13 @@ async function joinQueue(req, res, next) {
   } catch (error) { next(error); }
 }
 
+async function getQueueCount(req, res, next) {
+  try {
+    const data = await service.getQueueCount(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
 async function leaveQueue(req, res, next) {
   try {
     const data = await service.leaveQueue(req.user.userId);
@@ -74,6 +81,7 @@ async function getPartnerProfile(req, res, next) {
 
 module.exports = {
   joinQueue,
+  getQueueCount,
   leaveQueue,
   getActiveSession,
   acceptSession,
