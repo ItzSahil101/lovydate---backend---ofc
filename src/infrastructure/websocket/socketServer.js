@@ -133,6 +133,7 @@ async function initSocketServer(httpServer) {
           return;
         }const service = require('../../modules/world/blind_date.service');
         const result = await service.relaySignal(userId, payload?.sessionId, payload?.signal);
+        console.log('[BlindDate] SIGNAL', payload?.signal?.type, 'from:', userId, 'to:', result.partnerId);
 
         const partnerRoom = `user:${result.partnerId}`;
         const partnerSockets = await io.in(partnerRoom).fetchSockets();
@@ -141,6 +142,7 @@ async function initSocketServer(httpServer) {
           signal: result.signal,
         };
 
+        console.log('[BlindDate] PARTNER SOCKETS:', partnerSockets.length);
         if (partnerSockets.length > 0) {
           io.to(partnerRoom).emit('blind-date:signal', signalPayload);
         } else {
@@ -153,6 +155,7 @@ async function initSocketServer(httpServer) {
         if (typeof ack === 'function') ack({ success: true });
       } catch (error) {
         if (typeof ack === 'function') {
+          console.error('[BlindDate] SIGNAL ERROR:', error.message);
           ack({ success: false, message: error.message || 'Signal failed.' });
         }
       }
@@ -535,5 +538,6 @@ module.exports = {
   emitToSupportCase,
   isUserOnline,
 };
+
 
 
