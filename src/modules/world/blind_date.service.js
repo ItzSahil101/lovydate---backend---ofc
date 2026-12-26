@@ -34,12 +34,13 @@ function sessionForClient(session, userId) {
   };
 }
 
-async function getBasicProfile(userId, viewerId) {
+async function getBasicProfile(userId, viewerId, includeUserId = false) {
   const profile = await profileService.getPublicProfile(userId, viewerId);
   const primary = (profile.photos || []).find((photo) => photo.isPrimary)
     || (profile.photos || [])[0];
 
   return {
+    ...(includeUserId ? { userId } : {}),
     displayName: profile.displayName,
     photoUrl: primary?.url || null,
   };
@@ -82,6 +83,11 @@ async function joinQueue(userId) {
   emitToUser(secondId, 'blind-date:matched', secondPayload);
 
   return { ...sessionForClient(session, userId), partner: await getBasicProfile(session.user_one_id === userId ? session.user_two_id : session.user_one_id, userId) };
+}
+
+async function getQueueCount(userId) {
+  await requireEligible(userId);
+  return { count: await repo.getQueueCount() };
 }
 
 async function leaveQueue(userId) {
@@ -227,12 +233,12 @@ async function getPartnerProfile(userId, sessionId) {
   }
 
   if (!(await consentRepo.hasConsent(userId, otherId))) {
-    return getBasicProfile(otherId, userId);
+    return getBasicProfile(otherId, userId, true);
   }
 
   const profile = await profileService.getPublicProfile(otherId, userId);
   const { id, ...safeProfile } = profile;
-  return safeProfile;
+  return { ...safeProfile, userId: otherId };
 }
 
 async function relaySignal(userId, sessionId, signal) {
@@ -283,6 +289,7 @@ async function relaySignal(userId, sessionId, signal) {
 }
 module.exports = {
   joinQueue,
+  getQueueCount,
   leaveQueue,
   getActiveSession,
   acceptSession,
