@@ -24,10 +24,11 @@ async function requireEligible(userId) {
   }
 }
 
-function sessionForClient(session) {
+function sessionForClient(session, userId) {
   return {
     id: session.id,
     status: session.status,
+    isInitiator: session.user_one_id === userId,
     createdAt: session.created_at || null,
     startedAt: session.started_at || null,
   };
@@ -55,7 +56,7 @@ async function joinQueue(userId) {
     const partnerId = session.user_one_id === userId
       ? session.user_two_id : session.user_one_id;
     return {
-      ...sessionForClient(session),
+      ...sessionForClient(session, userId),
       partner: await getBasicProfile(partnerId, userId),
     };
   }
@@ -69,18 +70,18 @@ async function joinQueue(userId) {
   ]);
 
   const firstPayload = {
-    ...sessionForClient(session),
+    ...sessionForClient(session, firstId),
     partner: secondProfile,
   };
   const secondPayload = {
-    ...sessionForClient(session),
+    ...sessionForClient(session, secondId),
     partner: firstProfile,
   };
 
   emitToUser(firstId, 'blind-date:matched', firstPayload);
   emitToUser(secondId, 'blind-date:matched', secondPayload);
 
-  return { ...sessionForClient(session), partner: await getBasicProfile(session.user_one_id === userId ? session.user_two_id : session.user_one_id, userId) };
+  return { ...sessionForClient(session, userId), partner: await getBasicProfile(session.user_one_id === userId ? session.user_two_id : session.user_one_id, userId) };
 }
 
 async function leaveQueue(userId) {
