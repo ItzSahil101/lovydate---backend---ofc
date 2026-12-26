@@ -100,7 +100,8 @@ router.get('/blind-date/invitations',
 router.get('/blind-date/invitations/outgoing',
   rateLimiter({ action: 'blind-date-outgoing', max: 30, windowSeconds: 60 }),
   blindDateInvitationController.outgoing
-);router.patch('/blind-date/invitations/:invitationId',
+);
+router.patch('/blind-date/invitations/:invitationId',
   rateLimiter({ action: 'blind-date-invitation-response', max: 20, windowSeconds: 60 }),
   blindDateInvitationController.respond
 );
@@ -112,6 +113,10 @@ router.delete('/blind-date/invitations/:invitationId',
 router.post('/blind-date/queue',
   rateLimiter({ action: 'blind-date-queue-join', max: 10, windowSeconds: 60 }),
   blindDateController.joinQueue
+);
+router.get('/blind-date/queue/count',
+  rateLimiter({ action: 'blind-date-queue-count', max: 30, windowSeconds: 60 }),
+  blindDateController.getQueueCount
 );
 router.delete('/blind-date/queue',
   rateLimiter({ action: 'blind-date-queue-leave', max: 20, windowSeconds: 60 }),
