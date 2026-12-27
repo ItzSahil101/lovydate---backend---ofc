@@ -53,4 +53,10 @@ module.exports = {
       enabled: process.env.FEEDFM_ENABLED === 'true' && Boolean(process.env.FEEDFM_TOKEN && process.env.FEEDFM_SECRET),
     },
   },
+  turn: {
+    host: process.env.TURN_HOST || '',
+    port: parseInt(process.env.TURN_PORT || '3478', 10),
+    secret: process.env.TURN_SECRET || '',
+    ttl: 3600,
+  },
 };

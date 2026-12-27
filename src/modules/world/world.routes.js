@@ -6,6 +6,7 @@ const worldNotificationsController = require('./world.notifications.controller')
 const consentController = require('./world.consent.controller');
 const blindDateInvitationController = require('./blind_date.invitation.controller');
 const blindDateController = require('./blind_date.controller');
+const turnController = require('./turn.controller');
 const { requireAuth } = require('../../middleware/auth');
 const { rateLimiter } = require('../../middleware/rateLimiter');
 
@@ -108,6 +109,11 @@ router.patch('/blind-date/invitations/:invitationId',
 router.delete('/blind-date/invitations/:invitationId',
   rateLimiter({ action: 'blind-date-invitation-cancel', max: 20, windowSeconds: 60 }),
   blindDateInvitationController.cancel
+);
+
+router.get('/blind-date/turn-credentials',
+  rateLimiter({ action: 'blind-date-turn-credentials', max: 20, windowSeconds: 60 }),
+  turnController.getCredentials
 );
 
 router.post('/blind-date/queue',
