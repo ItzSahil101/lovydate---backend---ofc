@@ -154,8 +154,26 @@ async function acceptSession(sessionId, userId) {
        RETURNING id, user_one_id, user_two_id, status, started_at`,
       [sessionId, userId]
     );
-    return result.rows[0] || null;
+    if (result.rows[0]) return result.rows[0];
+
+    const existing = await client.query(
+      `SELECT id, user_one_id, user_two_id, status, started_at
+       FROM blind_date_sessions
+       WHERE id = $1
+         AND (user_one_id = $2 OR user_two_id = $2)
+         AND status = 'active'`,
+      [sessionId, userId]
+    );
+    return existing.rows[0] || null;
   });
+}
+async function getQueueCount() {
+  const result = await query(
+    `SELECT COUNT(*)::int AS count
+     FROM blind_date_queue
+     WHERE status = 'waiting'`
+  );
+  return Number(result.rows[0]?.count || 0);
 }
 async function endSession(sessionId, userId, status = 'ended') {
   return withTransaction(async (client) => {
@@ -201,6 +219,7 @@ module.exports = {
   getActiveSession,
   getSessionMember,
   acceptSession,
+  getQueueCount,
   endSession,
   createMessage,
 };
