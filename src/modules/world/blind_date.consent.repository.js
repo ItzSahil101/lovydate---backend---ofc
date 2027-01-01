@@ -60,6 +60,17 @@ async function respondToRequest(sessionId, requestId, targetId, status) {
   return result.rows[0] || null;
 }
 
+async function getPendingRequests(sessionId, targetId) {
+  const result = await query(
+    `SELECT id AS "requestId", session_id AS "sessionId",
+            requester_user_id AS "requesterUserId", requested_at AS "requestedAt"
+     FROM blind_date_profile_requests
+     WHERE session_id = $1 AND target_user_id = $2 AND status = 'pending'
+     ORDER BY requested_at DESC`,
+    [sessionId, targetId]
+  );
+  return result.rows;
+}
 async function hasConsent(sessionId, firstId, secondId) {
   const result = await query(
     `SELECT EXISTS (
@@ -79,5 +90,6 @@ async function hasConsent(sessionId, firstId, secondId) {
 module.exports = {
   createRequest,
   respondToRequest,
+  getPendingRequests,
   hasConsent,
 };
