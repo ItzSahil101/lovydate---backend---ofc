@@ -128,6 +128,10 @@ router.delete('/blind-date/queue',
   rateLimiter({ action: 'blind-date-queue-leave', max: 20, windowSeconds: 60 }),
   blindDateController.leaveQueue
 );
+router.get('/blind-date/sessions',
+  rateLimiter({ action: 'blind-date-sessions', max: 30, windowSeconds: 60 }),
+  blindDateController.getActiveSessions
+);
 router.get('/blind-date/session',
   rateLimiter({ action: 'blind-date-session', max: 30, windowSeconds: 60 }),
   blindDateController.getActiveSession
@@ -140,6 +144,10 @@ router.delete('/blind-date/session/:sessionId',
   rateLimiter({ action: 'blind-date-session-end', max: 20, windowSeconds: 60 }),
   blindDateController.endSession
 );
+router.post('/blind-date/session/:sessionId/unmatch',
+  rateLimiter({ action: 'blind-date-unmatch', max: 10, windowSeconds: 60 }),
+  blindDateController.unmatchSession
+);
 router.post('/blind-date/session/:sessionId/messages',
   rateLimiter({ action: 'blind-date-message', max: 30, windowSeconds: 60 }),
   blindDateController.sendMessage
@@ -148,8 +156,18 @@ router.post('/blind-date/session/:sessionId/profile-request',
   rateLimiter({ action: 'blind-date-profile-request', max: 5, windowSeconds: 60 }),
   blindDateController.requestProfile
 );
-router.get('/blind-date/session/:sessionId/partner-profile',
+router.patch('/blind-date/session/:sessionId/profile-request/:requestId',
+  rateLimiter({ action: 'blind-date-profile-response', max: 10, windowSeconds: 60 }),
+  blindDateController.respondToProfileRequest
+);
+router.get('/blind-date/session/:sessionId/profile-requests/pending',
+  rateLimiter({ action: 'blind-date-profile-pending', max: 30, windowSeconds: 60 }),
+  blindDateController.getPendingProfileRequests
+);router.get('/blind-date/session/:sessionId/partner-profile',
   rateLimiter({ action: 'blind-date-partner-profile', max: 30, windowSeconds: 60 }),
   blindDateController.getPartnerProfile
 );
 module.exports = router;
+
+
+

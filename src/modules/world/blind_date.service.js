@@ -266,6 +266,14 @@ async function respondToProfileRequest(userId, sessionId, requestId, status) {
   return { requestId: request.id, status };
 }
 
+async function getPendingProfileRequests(userId, sessionId) {
+  await requireEligible(userId);
+  const session = await repo.getSessionMember(sessionId, userId);
+  if (!session || session.status !== 'active') {
+    throw new NotFoundError('Active date not found.');
+  }
+  return consentRepo.getPendingRequests(sessionId, userId);
+}
 async function getPartnerProfile(userId, sessionId) {
   await requireEligible(userId);
 
@@ -349,3 +357,4 @@ module.exports = {
   respondToProfileRequest,
   getPartnerProfile,
 };
+

@@ -99,6 +99,15 @@ async function respondToProfileRequest(req, res, next) {
     res.json({ success: true, data });
   } catch (error) { next(error); }
 }
+async function getPendingProfileRequests(req, res, next) {
+  try {
+    const data = await service.getPendingProfileRequests(
+      req.user.userId,
+      req.params.sessionId
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
 async function getPartnerProfile(req, res, next) {
   try {
     const data = await service.getPartnerProfile(
@@ -121,5 +130,7 @@ module.exports = {
   sendMessage,
   requestProfile,
   respondToProfileRequest,
+  getPendingProfileRequests,
   getPartnerProfile
 };
+
