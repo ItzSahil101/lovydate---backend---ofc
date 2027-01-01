@@ -1,3 +1,4 @@
+
 const { query, withTransaction } = require('../../infrastructure/database/pool');
 
 async function createInvitation(senderId, receiverId) {
@@ -41,6 +42,7 @@ async function getInvitationForReceiver(invitationId, receiverId) {
 
   return result.rows[0] || null;
 }
+
 async function getIncomingInvitations(userId) {
   const result = await query(`
     SELECT id, sender_user_id, status, created_at, expires_at
@@ -68,7 +70,6 @@ async function respondInvitation(invitationId, receiverId, action) {
   }
 
   return withTransaction(async (client) => {
-    // Same lock used by queue matchmaking: prevents overlapping sessions.
     await client.query(
       'SELECT pg_advisory_xact_lock(77112233, 1)'
     );
@@ -87,26 +88,14 @@ async function respondInvitation(invitationId, receiverId, action) {
     const sessionResult = await client.query(`
       INSERT INTO blind_date_sessions
         (user_one_id, user_two_id, status, started_at,
-         user_one_accepted_at, user_two_accepted_at)
-      SELECT $1, $2, 'active', NOW(), NOW(), NOW()
-      WHERE NOT EXISTS (
-        SELECT 1 FROM blind_date_active_users
-        WHERE user_id IN ($1, $2)
-      )
-      RETURNING id, user_one_id, user_two_id, status, created_at, started_at
+         user_one_accepted_at, user_two_accepted_at, expires_at)
+      VALUES ($1, $2, 'active', NOW(), NOW(), NOW(),
+              NOW() + INTERVAL '24 hours')
+      RETURNING id, user_one_id, user_two_id, status,
+                created_at, started_at, expires_at
     `, [invitation.sender_user_id, invitation.receiver_user_id]);
 
     const session = sessionResult.rows[0];
-
-    if (!session) {
-      await client.query(`
-        UPDATE blind_date_invitations
-        SET status = 'expired', responded_at = NOW()
-        WHERE id = $1
-      `, [invitation.id]);
-
-      return { conflict: true };
-    }
 
     await client.query(`
       INSERT INTO blind_date_active_users (user_id, session_id)
@@ -139,7 +128,6 @@ async function cancelInvitation(invitationId, senderId) {
   return result.rows[0] || null;
 }
 
-
 async function getOutgoingInvitations(userId) {
   const result = await query(`
     SELECT id, receiver_user_id, status, created_at, expires_at
@@ -152,6 +140,7 @@ async function getOutgoingInvitations(userId) {
 
   return result.rows;
 }
+
 module.exports = {
   createInvitation,
   getInvitationForReceiver,

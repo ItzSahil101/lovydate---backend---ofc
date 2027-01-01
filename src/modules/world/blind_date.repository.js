@@ -1,26 +1,15 @@
+
 const { query, withTransaction } = require('../../infrastructure/database/pool');
 
 async function joinQueue(userId, canInteract) {
   return withTransaction(async (client) => {
-    // Serialize matchmaking across API instances.
     await client.query('SELECT pg_advisory_xact_lock(77112233, 1)');
 
-    const current = await client.query(
-      `SELECT s.id, s.status, s.user_one_id, s.user_two_id
-       FROM blind_date_active_users a
-       JOIN blind_date_sessions s ON s.id = a.session_id
-       WHERE a.user_id = $1 AND s.status IN ('ringing', 'active')
-       LIMIT 1`,
-      [userId]
-    );
-
-    if (current.rows[0]) {
-      return { matched: true, existing: true, session: current.rows[0] };
-    }
-
     const eligibility = await client.query(
-      `SELECT EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth))::int AS age,
-              u.status
+      `SELECT
+         EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth))::int AS age,
+         LOWER(TRIM(p.gender)) AS gender,
+         u.status
        FROM users u
        JOIN profiles p ON p.user_id = u.id
        WHERE u.id = $1`,
@@ -28,8 +17,22 @@ async function joinQueue(userId, canInteract) {
     );
 
     const user = eligibility.rows[0];
-    if (!user || Number(user.age) < 18 || String(user.status).toLowerCase() !== 'active') {
-      const error = new Error('Blind Date is available only to eligible active adult accounts.');
+
+    if (!user || Number(user.age) < 18 ||
+        String(user.status).toLowerCase() !== 'active') {
+      const error = new Error(
+        'Blind Date is available only to eligible active adult accounts.'
+      );
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const gender = normalizeGender(user.gender);
+
+    if (!gender) {
+      const error = new Error(
+        'A valid male or female profile gender is required for Blind Date.'
+      );
       error.statusCode = 403;
       throw error;
     }
@@ -41,6 +44,10 @@ async function joinQueue(userId, canInteract) {
       [userId]
     );
 
+    const oppositeGender = gender === 'male'
+      ? ['female', 'woman', 'women']
+      : ['male', 'man', 'men'];
+
     const candidates = await client.query(
       `SELECT q.user_id
        FROM blind_date_queue q
@@ -49,17 +56,24 @@ async function joinQueue(userId, canInteract) {
        WHERE q.user_id <> $1
          AND u.status = 'active'
          AND EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.date_of_birth)) >= 18
+         AND LOWER(TRIM(p.gender)) = ANY($2::text[])
          AND NOT EXISTS (
-           SELECT 1 FROM blind_date_active_users a
-           WHERE a.user_id = q.user_id
+           SELECT 1
+           FROM blind_date_sessions s
+           WHERE (
+             (s.user_one_id = $1 AND s.user_two_id = q.user_id)
+             OR (s.user_one_id = q.user_id AND s.user_two_id = $1)
+           )
+           AND s.status IN ('ringing', 'active', 'ended', 'unmatched')
          )
        ORDER BY random()
        LIMIT 30
        FOR UPDATE OF q SKIP LOCKED`,
-      [userId]
+      [userId, oppositeGender]
     );
 
     let candidateId = null;
+
     for (const candidate of candidates.rows) {
       if (await canInteract(userId, candidate.user_id)) {
         candidateId = candidate.user_id;
@@ -95,32 +109,86 @@ async function joinQueue(userId, canInteract) {
   });
 }
 
+function normalizeGender(value) {
+  const gender = String(value || '').trim().toLowerCase();
+
+  if (['male', 'man', 'men'].includes(gender)) return 'male';
+  if (['female', 'woman', 'women'].includes(gender)) return 'female';
+
+  return null;
+}
+
 async function leaveQueue(userId) {
-  await query('DELETE FROM blind_date_queue WHERE user_id = $1', [userId]);
+  await query(
+    'DELETE FROM blind_date_queue WHERE user_id = $1',
+    [userId]
+  );
+}
+
+
+async function expireSessions() {
+  await query(
+    `UPDATE blind_date_sessions
+     SET status = 'ended', ended_at = NOW()
+     WHERE status = 'active'
+       AND expires_at IS NOT NULL
+       AND expires_at <= NOW()`
+  );
+
+  await query(
+    `DELETE FROM blind_date_active_users a
+     USING blind_date_sessions s
+     WHERE a.session_id = s.id
+       AND s.status = 'ended'`
+  );
+}
+async function getActiveSessions(userId) {
+  await expireSessions();
+  const result = await query(
+    `SELECT s.id, s.user_one_id, s.user_two_id, s.status,
+            s.created_at, s.started_at, s.expires_at
+     FROM blind_date_active_users a
+     JOIN blind_date_sessions s ON s.id = a.session_id
+     WHERE a.user_id = $1
+       AND s.status IN ('ringing', 'active')
+       AND (s.expires_at IS NULL OR s.expires_at > NOW())
+     ORDER BY s.created_at DESC`,
+    [userId]
+  );
+
+  return result.rows;
 }
 
 async function getActiveSession(userId) {
+  await expireSessions();
   const result = await query(
     `SELECT s.id, s.user_one_id, s.user_two_id, s.status,
-            s.created_at, s.started_at
+            s.created_at, s.started_at, s.expires_at
      FROM blind_date_active_users a
      JOIN blind_date_sessions s ON s.id = a.session_id
-     WHERE a.user_id = $1 AND s.status IN ('ringing', 'active')
+     WHERE a.user_id = $1
+       AND s.status IN ('ringing', 'active')
+       AND (s.expires_at IS NULL OR s.expires_at > NOW())
+     ORDER BY s.created_at DESC
      LIMIT 1`,
     [userId]
   );
+
   return result.rows[0] || null;
 }
 
 async function getSessionMember(sessionId, userId) {
+  await expireSessions();
   const result = await query(
     `SELECT id, user_one_id, user_two_id, status
      FROM blind_date_sessions
      WHERE id = $1
        AND (user_one_id = $2 OR user_two_id = $2)
-       AND status IN ('ringing', 'active')`,
+       AND status IN ('ringing', 'active')
+       AND (expires_at IS NULL OR expires_at > NOW())`,
     [sessionId, userId]
   );
+
   return result.rows[0] || null;
 }
 
@@ -147,35 +215,51 @@ async function acceptSession(sessionId, userId) {
               AND (user_two_id = $2 OR user_two_accepted_at IS NOT NULL)
              THEN COALESCE(started_at, NOW())
              ELSE started_at
+           END,
+           expires_at = CASE
+             WHEN (user_one_id = $2 OR user_one_accepted_at IS NOT NULL)
+              AND (user_two_id = $2 OR user_two_accepted_at IS NOT NULL)
+             THEN COALESCE(expires_at, NOW() + INTERVAL '24 hours')
+             ELSE expires_at
            END
        WHERE id = $1
          AND (user_one_id = $2 OR user_two_id = $2)
          AND status = 'ringing'
-       RETURNING id, user_one_id, user_two_id, status, started_at`,
+       RETURNING id, user_one_id, user_two_id, status, started_at, expires_at`,
       [sessionId, userId]
     );
+
     if (result.rows[0]) return result.rows[0];
 
     const existing = await client.query(
-      `SELECT id, user_one_id, user_two_id, status, started_at
+      `SELECT id, user_one_id, user_two_id, status, started_at, expires_at
        FROM blind_date_sessions
        WHERE id = $1
          AND (user_one_id = $2 OR user_two_id = $2)
-         AND status = 'active'`,
+         AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > NOW())`,
       [sessionId, userId]
     );
+
     return existing.rows[0] || null;
   });
 }
+
 async function getQueueCount() {
   const result = await query(
     `SELECT COUNT(*)::int AS count
      FROM blind_date_queue
      WHERE status = 'waiting'`
   );
+
   return Number(result.rows[0]?.count || 0);
 }
+
 async function endSession(sessionId, userId, status = 'ended') {
+  if (!['ended', 'unmatched', 'rejected'].includes(status)) {
+    throw new Error('Invalid Blind Date ending status.');
+  }
+
   return withTransaction(async (client) => {
     const result = await client.query(
       `UPDATE blind_date_sessions
@@ -203,13 +287,17 @@ async function createMessage(sessionId, senderId, content) {
     `INSERT INTO blind_date_messages (session_id, sender_user_id, content)
      SELECT $1, $2, $3
      WHERE EXISTS (
-       SELECT 1 FROM blind_date_sessions
-       WHERE id = $1 AND status = 'active'
+       SELECT 1
+       FROM blind_date_sessions
+       WHERE id = $1
+         AND status = 'active'
          AND (user_one_id = $2 OR user_two_id = $2)
+         AND (expires_at IS NULL OR expires_at > NOW())
      )
      RETURNING id, session_id, sender_user_id, content, created_at`,
     [sessionId, senderId, content]
   );
+
   return result.rows[0] || null;
 }
 
@@ -217,6 +305,7 @@ module.exports = {
   joinQueue,
   leaveQueue,
   getActiveSession,
+  getActiveSessions,
   getSessionMember,
   acceptSession,
   getQueueCount,

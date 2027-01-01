@@ -28,6 +28,13 @@ async function getActiveSession(req, res, next) {
   } catch (error) { next(error); }
 }
 
+
+async function getActiveSessions(req, res, next) {
+  try {
+    const data = await service.getActiveSessions(req.user.userId);
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
 async function acceptSession(req, res, next) {
   try {
     const data = await service.acceptSession(
@@ -48,6 +55,17 @@ async function endSession(req, res, next) {
   } catch (error) { next(error); }
 }
 
+
+async function unmatchSession(req, res, next) {
+  try {
+    const data = await service.endSession(
+      req.user.userId,
+      req.params.sessionId,
+      'unmatched'
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
 async function sendMessage(req, res, next) {
   try {
     const data = await service.sendMessage(
@@ -69,6 +87,18 @@ async function requestProfile(req, res, next) {
   } catch (error) { next(error); }
 }
 
+
+async function respondToProfileRequest(req, res, next) {
+  try {
+    const data = await service.respondToProfileRequest(
+      req.user.userId,
+      req.params.sessionId,
+      req.params.requestId,
+      req.body.status
+    );
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+}
 async function getPartnerProfile(req, res, next) {
   try {
     const data = await service.getPartnerProfile(
@@ -84,9 +114,12 @@ module.exports = {
   getQueueCount,
   leaveQueue,
   getActiveSession,
+  getActiveSessions,
   acceptSession,
   endSession,
+  unmatchSession,
   sendMessage,
   requestProfile,
+  respondToProfileRequest,
   getPartnerProfile
 };

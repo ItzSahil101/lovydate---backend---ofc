@@ -1,8 +1,9 @@
+
 const repo = require('./blind_date.repository');
 const worldRepo = require('./world.repository');
 const worldService = require('./world.service');
 const profileService = require('../profiles/profile.service');
-const consentRepo = require('./world.consent.repository');
+const consentRepo = require('./blind_date.consent.repository');
 const { BadRequestError, ForbiddenError, NotFoundError } = require('../../shared/errors');
 const { emitToUser } = require('../../infrastructure/websocket/socketServer');
 
@@ -31,6 +32,7 @@ function sessionForClient(session, userId) {
     isInitiator: session.user_one_id === userId,
     createdAt: session.created_at || null,
     startedAt: session.started_at || null,
+    expiresAt: session.expires_at || null,
   };
 }
 
@@ -43,6 +45,8 @@ async function getBasicProfile(userId, viewerId, includeUserId = false) {
     ...(includeUserId ? { userId } : {}),
     displayName: profile.displayName,
     photoUrl: primary?.url || null,
+    gender: profile.gender || null,
+    age: profile.age || null,
   };
 }
 
@@ -53,9 +57,11 @@ async function joinQueue(userId) {
   if (!result.matched) return result;
 
   const session = result.session;
+
   if (result.existing) {
     const partnerId = session.user_one_id === userId
       ? session.user_two_id : session.user_one_id;
+
     return {
       ...sessionForClient(session, userId),
       partner: await getBasicProfile(partnerId, userId),
@@ -70,19 +76,23 @@ async function joinQueue(userId) {
     getBasicProfile(secondId, firstId),
   ]);
 
-  const firstPayload = {
+  emitToUser(firstId, 'blind-date:matched', {
     ...sessionForClient(session, firstId),
     partner: secondProfile,
-  };
-  const secondPayload = {
+  });
+
+  emitToUser(secondId, 'blind-date:matched', {
     ...sessionForClient(session, secondId),
     partner: firstProfile,
+  });
+
+  return {
+    ...sessionForClient(session, userId),
+    partner: await getBasicProfile(
+      session.user_one_id === userId ? session.user_two_id : session.user_one_id,
+      userId
+    ),
   };
-
-  emitToUser(firstId, 'blind-date:matched', firstPayload);
-  emitToUser(secondId, 'blind-date:matched', secondPayload);
-
-  return { ...sessionForClient(session, userId), partner: await getBasicProfile(session.user_one_id === userId ? session.user_two_id : session.user_one_id, userId) };
 }
 
 async function getQueueCount(userId) {
@@ -102,13 +112,28 @@ async function getActiveSession(userId) {
   if (!session) return null;
 
   const partnerId = session.user_one_id === userId
-    ? session.user_two_id
-    : session.user_one_id;
+    ? session.user_two_id : session.user_one_id;
 
   return {
     ...sessionForClient(session, userId),
     partner: await getBasicProfile(partnerId, userId),
   };
+}
+
+async function getActiveSessions(userId) {
+  await requireEligible(userId);
+
+  const sessions = await repo.getActiveSessions(userId);
+
+  return Promise.all(sessions.map(async (session) => {
+    const partnerId = session.user_one_id === userId
+      ? session.user_two_id : session.user_one_id;
+
+    return {
+      ...sessionForClient(session, userId),
+      partner: await getBasicProfile(partnerId, userId),
+    };
+  }));
 }
 
 async function acceptSession(userId, sessionId) {
@@ -121,24 +146,30 @@ async function acceptSession(userId, sessionId) {
   if (!session) throw new BadRequestError('This session is no longer available.');
 
   const otherId = session.user_one_id === userId
-    ? session.user_two_id
-    : session.user_one_id;
+    ? session.user_two_id : session.user_one_id;
 
   if (session.status === 'active') {
-    const payload = { sessionId: session.id, status: 'active' };
+    const payload = {
+      sessionId: session.id,
+      status: 'active',
+      expiresAt: session.expires_at || null,
+    };
+
     emitToUser(userId, 'blind-date:accepted', payload);
     emitToUser(otherId, 'blind-date:accepted', payload);
     return payload;
   }
 
   const payload = { sessionId: session.id, status: 'ringing' };
+
   emitToUser(userId, 'blind-date:acceptance-updated', payload);
   emitToUser(otherId, 'blind-date:partner-accepted', payload);
+
   return payload;
 }
 
 async function endSession(userId, sessionId, status = 'ended') {
-  if (!['ended', 'rejected'].includes(status)) {
+  if (!['ended', 'unmatched', 'rejected'].includes(status)) {
     throw new BadRequestError('Invalid session status.');
   }
 
@@ -146,10 +177,10 @@ async function endSession(userId, sessionId, status = 'ended') {
   if (!session) throw new NotFoundError('Active session not found.');
 
   const otherId = session.user_one_id === userId
-    ? session.user_two_id
-    : session.user_one_id;
+    ? session.user_two_id : session.user_one_id;
 
   const payload = { sessionId: session.id, status };
+
   emitToUser(userId, 'blind-date:ended', payload);
   emitToUser(otherId, 'blind-date:ended', payload);
 
@@ -165,15 +196,14 @@ async function sendMessage(userId, sessionId, content) {
 
   const member = await repo.getSessionMember(sessionId, userId);
   if (!member || member.status !== 'active') {
-    throw new ForbiddenError('You are not an active member of this call.');
+    throw new ForbiddenError('You are not an active member of this date.');
   }
 
   const message = await repo.createMessage(sessionId, userId, content.trim());
-  if (!message) throw new NotFoundError('Active call not found.');
+  if (!message) throw new NotFoundError('Active date not found.');
 
   const otherId = member.user_one_id === userId
-    ? member.user_two_id
-    : member.user_one_id;
+    ? member.user_two_id : member.user_one_id;
 
   const safeMessage = {
     id: message.id,
@@ -191,48 +221,65 @@ async function requestProfile(userId, sessionId) {
 
   const session = await repo.getSessionMember(sessionId, userId);
   if (!session || session.status !== 'active') {
-    throw new NotFoundError('Active call not found.');
+    throw new NotFoundError('Active date not found.');
   }
 
   const otherId = session.user_one_id === userId
-    ? session.user_two_id
-    : session.user_one_id;
+    ? session.user_two_id : session.user_one_id;
 
   if (!(await worldService.canInteract(userId, otherId))) {
     throw new NotFoundError('Profile not found.');
   }
 
-  const result = await consentRepo.createRequest(userId, otherId);
-  const request = result.rows[0];
+  const request = await consentRepo.createRequest(sessionId, userId, otherId);
+  if (!request) throw new NotFoundError('Active date not found.');
 
-  if (result.created && request) {
-    emitToUser(otherId, 'blind-date:profile-request', {
-      requestId: request.id,
-      sessionId,
-    });
+  emitToUser(otherId, 'blind-date:profile-request', {
+    requestId: request.id,
+    sessionId,
+  });
+
+  return { requestId: request.id, status: request.status };
+}
+
+async function respondToProfileRequest(userId, sessionId, requestId, status) {
+  await requireEligible(userId);
+
+  if (!['accepted', 'rejected'].includes(status)) {
+    throw new BadRequestError('Invalid response.');
   }
 
-  return {
-    requestId: request?.id || null,
-    status: request?.status || 'accepted',
-  };
+  const session = await repo.getSessionMember(sessionId, userId);
+  if (!session || session.status !== 'active') {
+    throw new NotFoundError('Active date not found.');
+  }
+
+  const request = await consentRepo.respondToRequest(
+    sessionId, requestId, userId, status
+  );
+  if (!request) throw new NotFoundError('Profile request not found.');
+
+  emitToUser(request.requester_user_id, 'blind-date:profile-response', {
+    requestId: request.id, sessionId, status,
+  });
+
+  return { requestId: request.id, status };
 }
 
 async function getPartnerProfile(userId, sessionId) {
   await requireEligible(userId);
 
   const session = await repo.getSessionMember(sessionId, userId);
-  if (!session) throw new NotFoundError('Call not found.');
+  if (!session) throw new NotFoundError('Date not found.');
 
   const otherId = session.user_one_id === userId
-    ? session.user_two_id
-    : session.user_one_id;
+    ? session.user_two_id : session.user_one_id;
 
   if (!(await worldService.canInteract(userId, otherId))) {
     throw new NotFoundError('Profile not found.');
   }
 
-  if (!(await consentRepo.hasConsent(userId, otherId))) {
+  if (!(await consentRepo.hasConsent(sessionId, userId, otherId))) {
     return getBasicProfile(otherId, userId, true);
   }
 
@@ -252,12 +299,12 @@ async function relaySignal(userId, sessionId, signal) {
     throw new BadRequestError('Invalid call signal.');
   }
 
-  const allowedTypes = ['offer', 'answer', 'ice-candidate'];
-  if (!allowedTypes.includes(signal.type)) {
+  if (!['offer', 'answer', 'ice-candidate'].includes(signal.type)) {
     throw new BadRequestError('Unsupported call signal.');
   }
 
   let serialized;
+
   try {
     serialized = JSON.stringify(signal);
   } catch {
@@ -269,13 +316,13 @@ async function relaySignal(userId, sessionId, signal) {
   }
 
   const member = await repo.getSessionMember(sessionId, userId);
+
   if (!member || member.status !== 'active') {
-    throw new ForbiddenError('You are not an active member of this call.');
+    throw new ForbiddenError('You are not an active member of this date.');
   }
 
   const partnerId = member.user_one_id === userId
-    ? member.user_two_id
-    : member.user_one_id;
+    ? member.user_two_id : member.user_one_id;
 
   if (!(await worldService.canInteract(userId, partnerId))) {
     throw new ForbiddenError('This call is no longer available.');
@@ -287,15 +334,18 @@ async function relaySignal(userId, sessionId, signal) {
     signal,
   };
 }
+
 module.exports = {
   joinQueue,
   getQueueCount,
   leaveQueue,
   getActiveSession,
+  getActiveSessions,
   acceptSession,
   endSession,
   sendMessage,
   relaySignal,
   requestProfile,
+  respondToProfileRequest,
   getPartnerProfile,
 };
