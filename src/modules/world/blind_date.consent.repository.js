@@ -1,4 +1,4 @@
-const { query } = require('../../config/database');
+const { query } = require('../../infrastructure/database/pool');
 
 async function createRequest(sessionId, requesterId, targetId) {
   const result = await query(
