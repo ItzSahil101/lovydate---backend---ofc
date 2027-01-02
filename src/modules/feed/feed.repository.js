@@ -1,4 +1,4 @@
-﻿const {
+const {
   query,
   withTransaction,
 } = require("../../infrastructure/database/pool");
@@ -588,46 +588,92 @@ async function assertCanInteractWithPost(userId, postId) {
 
 async function togglePostLike(userId, postId) {
   const authorId = await assertCanInteractWithPost(userId, postId);
-  const existing = await query(
-    `SELECT 1 FROM post_likes WHERE user_id = $1 AND post_id = $2`,
-    [userId, postId],
-  );
 
-  if (existing.rows.length > 0) {
-    await query(`DELETE FROM post_likes WHERE user_id = $1 AND post_id = $2`, [
-      userId,
-      postId,
-    ]);
-    return { liked: false };
-  } else {
-    await query(
-      `INSERT INTO post_likes (user_id, post_id, created_at) VALUES ($1, $2, NOW())`,
+  const result = await withTransaction(async (client) => {
+    // Serialize concurrent like/unlike requests for this user and post.
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+      [String(userId), String(postId)],
+    );
+
+    const existing = await client.query(
+      `SELECT 1 FROM post_likes WHERE user_id = $1 AND post_id = $2`,
       [userId, postId],
     );
 
-    // Send notification to post author
-    if (authorId !== userId) {
-      const senderProf = await query(
-        `SELECT display_name AS "senderName" FROM profiles WHERE user_id = $1`,
-        [userId],
+    if (existing.rows.length > 0) {
+      await client.query(
+        `DELETE FROM post_likes WHERE user_id = $1 AND post_id = $2`,
+        [userId, postId],
       );
-      const senderName = senderProf.rows[0]?.senderName || "Someone";
 
-      notificationService
-        .createNotification({
-          recipientId: authorId,
-          senderId: userId,
-          type: "like",
-          entityId: postId,
-          message: `${senderName} liked your post`,
-        })
-        .catch(() => {});
+      return { liked: false, coinAwarded: false };
     }
 
-    return { liked: true };
-  }
-}
+    await client.query(
+      `INSERT INTO post_likes (user_id, post_id, created_at)
+       VALUES ($1, $2, NOW())`,
+      [userId, postId],
+    );
 
+    let coinAwarded = false;
+
+    // Only the first like of another user's post earns a coin.
+    if (authorId !== userId) {
+      await client.query(
+        `INSERT INTO lovy_coin_wallets (user_id)
+         VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+        [userId],
+      );
+
+      const ledger = await client.query(
+        `INSERT INTO lovy_coin_transactions
+           (user_id, amount, source, reference_id, description)
+         VALUES ($1, 1, 'feed_like', $2, 'Liked a Feed post')
+         ON CONFLICT (user_id, source, reference_id) DO NOTHING
+         RETURNING id`,
+        [userId, String(postId)],
+      );
+
+      if (ledger.rowCount > 0) {
+        await client.query(
+          `UPDATE lovy_coin_wallets
+           SET balance = balance + 1,
+               total_earned = total_earned + 1,
+               updated_at = NOW()
+           WHERE user_id = $1`,
+          [userId],
+        );
+
+        coinAwarded = true;
+      }
+    }
+
+    return { liked: true, coinAwarded };
+  });
+
+  // Keep the existing notification behavior, outside the DB transaction.
+  if (result.liked && authorId !== userId) {
+    const senderProf = await query(
+      `SELECT display_name AS "senderName"
+       FROM profiles WHERE user_id = $1`,
+      [userId],
+    );
+    const senderName = senderProf.rows[0]?.senderName || "Someone";
+
+    notificationService
+      .createNotification({
+        recipientId: authorId,
+        senderId: userId,
+        type: "like",
+        entityId: postId,
+        message: `${senderName} liked your post`,
+      })
+      .catch(() => {});
+  }
+
+  return result;
+}
 async function getPostComments(postId, userId) {
   await assertCanInteractWithPost(userId, postId);
   const res = await query(
